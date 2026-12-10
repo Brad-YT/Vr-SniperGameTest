@@ -27,6 +27,10 @@
     .card p { color:#b9c8c0; line-height:1.55; margin:8px 0 18px; }
     button { pointer-events:auto; border:0; border-radius:12px; padding:12px 16px; color:#102018; background:#bce4c9; font:600 14px inherit; cursor:pointer; }
     #start button { width:100%; font-size:15px; }
+    #finish { position:fixed; inset:0; display:grid; place-items:center; background:#07100b75; color:#eef5ef; }
+    #finish button { width:100%; font-size:15px; }
+    .result { margin:18px 0; display:flex; gap:10px; }
+    .result .chip { flex:1; }
     .small { font-size:12px !important; color:#90a49a !important; margin-bottom:0 !important; }
     #reticle { position:absolute; left:50%; top:50%; width:22px; height:22px; transform:translate(-50%,-50%); border:1px solid #d9f1dbb0; border-radius:50%; display:none; }
     #reticle:before,#reticle:after { content:""; position:absolute; background:#d9f1dbb0; }
@@ -41,7 +45,8 @@
     <div id="message"></div><div id="reticle"></div>
     <div class="bottom" id="hint">Look at a target and click / tap to fire · R to restart</div>
   </div>
-  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Take a quiet minute on the range. Pick out the glowing plates and tag ten before time runs out.</p><button id="play">Start range</button><p class="small">Desktop: aim with the center reticle, click to fire. Quest: open this page in the headset browser and choose Enter VR; point a controller and squeeze the trigger.</p></div></div>
+  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Take a quiet minute on the range. Pick out the glowing plates and tag ten before time runs out.</p><button id="play">Start range</button><p class="small">Quest: press Start range here first, then Enter VR. Point a controller at a plate and squeeze the trigger. Desktop: aim with the center reticle and click.</p></div></div>
+  <div id="finish" class="hidden"><div class="card"><div class="brand">Range report</div><h1 id="result-title">Range complete</h1><p id="result-copy">Nice shooting.</p><div class="result"><div class="chip"><span>Score</span><b id="final-score">000</b></div><div class="chip"><span>Targets</span><b id="final-hits">0 / 10</b></div></div><button id="again">Run it again</button></div></div>
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
     import { VRButton } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/webxr/VRButton.js';
@@ -51,6 +56,7 @@
     scene.fog = new THREE.Fog('#b8d0c7', 24, 100);
     const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .05, 140);
     camera.position.set(0, 1.62, 4.5);
+    scene.add(camera);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     renderer.setSize(innerWidth, innerHeight);
@@ -59,6 +65,20 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     document.body.appendChild(renderer.domElement);
     document.body.appendChild(VRButton.createButton(renderer));
+
+    // A small in-world score panel stays visible when the browser's page UI leaves VR.
+    const vrHudCanvas=document.createElement('canvas');vrHudCanvas.width=768;vrHudCanvas.height=256;
+    const vrHudContext=vrHudCanvas.getContext('2d');
+    const vrHudTexture=new THREE.CanvasTexture(vrHudCanvas);vrHudTexture.colorSpace=THREE.SRGBColorSpace;
+    const vrHud=new THREE.Mesh(new THREE.PlaneGeometry(.72,.24),new THREE.MeshBasicMaterial({map:vrHudTexture,transparent:true,depthTest:false}));
+    scene.add(vrHud);
+    function drawVRHud(){
+      const c=vrHudContext;c.clearRect(0,0,768,256);c.fillStyle='rgba(8,17,20,.78)';c.beginPath();c.roundRect(8,8,752,240,28);c.fill();
+      c.font='600 30px system-ui';c.fillStyle='#b8d5c6';c.fillText('LONGSHOT RANGE',36,58);
+      c.font='700 56px system-ui';c.fillStyle='#eef5ef';c.fillText(`SCORE  ${String(score).padStart(3,'0')}`,36,132);
+      c.font='600 36px system-ui';c.fillStyle='#c6d5cc';c.fillText(`PLATES  ${hits}/10`,36,204);
+      c.textAlign='right';c.fillStyle=seconds<=10?'#ffbd88':'#d9f1db';c.font='700 64px system-ui';c.fillText(`${Math.ceil(seconds)}s`,724,160);c.textAlign='left';vrHudTexture.needsUpdate=true;
+    }
 
     scene.add(new THREE.HemisphereLight('#e8f7ea', '#4d6855', 2.0));
     const sun = new THREE.DirectionalLight('#ffe6bd', 2.3); sun.position.set(-8, 14, 7); scene.add(sun);
@@ -89,13 +109,16 @@
     for(let i=0;i<2;i++) {
       const c=renderer.xr.getController(i); scene.add(c);
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-35)]),new THREE.LineBasicMaterial({color:'#c6f4d6',transparent:true,opacity:.38})); c.add(line);
-      c.userData.line=line; c.addEventListener('selectstart',()=>shoot(c)); controllerRays.push(c);
+      c.userData.line=line; c.addEventListener('selectstart',()=>{if(!document.querySelector('#finish').classList.contains('hidden'))start();else shoot(c);}); controllerRays.push(c);
     }
     let active=false, score=0,hits=0,seconds=60,last=performance.now(),msgTimer=0;
     const scoreEl=document.querySelector('#score'),hitsEl=document.querySelector('#hits'),timeEl=document.querySelector('#time'),message=document.querySelector('#message');
+    drawVRHud();
     const setMessage=(s)=>{message.textContent=s;message.classList.add('show');clearTimeout(msgTimer);msgTimer=setTimeout(()=>message.classList.remove('show'),1000);};
-    function start(){ active=true;score=0;hits=0;seconds=60;scoreEl.textContent='000';hitsEl.textContent='0 / 10';timeEl.textContent='60'; document.querySelector('#start').classList.add('hidden');document.querySelector('#hud').classList.remove('hidden');document.querySelector('#reticle').style.display=renderer.xr.isPresenting?'none':'block';targets.forEach(t=>{t.visible=true;t.userData.alive=true;});last=performance.now(); }
+    function start(){ active=true;score=0;hits=0;seconds=60;scoreEl.textContent='000';hitsEl.textContent='0 / 10';timeEl.textContent='60';drawVRHud(); document.querySelector('#start').classList.add('hidden');document.querySelector('#finish').classList.add('hidden');document.querySelector('#hud').classList.remove('hidden');document.querySelector('#reticle').style.display=renderer.xr.isPresenting?'none':'block';targets.forEach(t=>{t.visible=true;t.userData.alive=true;});last=performance.now(); }
+    function finish(title,copy){active=false;document.querySelector('#result-title').textContent=title;document.querySelector('#result-copy').textContent=copy;document.querySelector('#final-score').textContent=String(score).padStart(3,'0');document.querySelector('#final-hits').textContent=`${hits} / 10`;document.querySelector('#finish').classList.remove('hidden');}
     document.querySelector('#play').addEventListener('click',start);
+    document.querySelector('#again').addEventListener('click',start);
     document.querySelector('#hint').textContent='Point at a plate and squeeze trigger · Desktop: aim center + click · R restart';
     function shoot(source=null){
       if(!active)return;
@@ -105,9 +128,10 @@
       raycaster.set(origin,direction);
       const candidates=targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(c=>c.geometry.type==='CylinderGeometry'||c.geometry.type==='TorusGeometry'));
       const hit=raycaster.intersectObjects(candidates,false)[0];
-      if(hit){const target=hit.object.parent;if(target.userData.alive){target.userData.alive=false;target.visible=false;hits++;score+=Math.max(50,Math.round(500-hit.distance*8));scoreEl.textContent=String(score).padStart(3,'0');hitsEl.textContent=`${hits} / 10`;setMessage('Plate hit  +' + Math.max(50,Math.round(500-hit.distance*8)));if(hits>=10){setMessage('Range clear — R to run it again');active=false;}}}
+      if(hit){const target=hit.object.parent;if(target.userData.alive){target.userData.alive=false;target.visible=false;hits++;const points=Math.max(50,Math.round(500-hit.distance*8));score+=points;scoreEl.textContent=String(score).padStart(3,'0');hitsEl.textContent=`${hits} / 10`;drawVRHud();setMessage(`Plate hit  +${points}`);pulse(source);if(hits>=10)finish('Range clear!',`All ten plates hit with ${Math.ceil(seconds)} seconds left.`);}}
       else setMessage('Miss');
     }
+    function pulse(source){const pad=source?.gamepad?.hapticActuators?.[0];if(pad?.pulse)pad.pulse(.35,70).catch(()=>{});}
     addEventListener('click',e=>{if(e.target===renderer.domElement)shoot();});
     addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
@@ -116,7 +140,19 @@
     function animate(now){
       const dt=Math.min(.05,(now-last)/1000);last=now;
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
-      if(active){seconds=Math.max(0,seconds-dt);timeEl.textContent=String(Math.ceil(seconds));if(seconds<=0){active=false;setMessage(`Time! ${hits} plates hit — R to try again`);}}
+      if(active){seconds=Math.max(0,seconds-dt);timeEl.textContent=String(Math.ceil(seconds));if(Math.ceil(seconds)!==Math.ceil(seconds+dt))drawVRHud();if(seconds<=0)finish('Time’s up',`You tagged ${hits} of 10 plates. Give it another run.`);}
+      for(const c of controllerRays){
+        const m=new THREE.Matrix4().extractRotation(c.matrixWorld),o=new THREE.Vector3().setFromMatrixPosition(c.matrixWorld),d=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();
+        raycaster.set(o,d);
+        const live=targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(ch=>ch.geometry.type==='CylinderGeometry'||ch.geometry.type==='TorusGeometry'));
+        const aimed=raycaster.intersectObjects(live,false).length>0;
+        c.userData.line.material.color.set(aimed?'#a7ffbd':'#c6f4d6');c.userData.line.material.opacity=aimed?.82:.34;
+      }
+      const view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
+      const viewPosition=view.getWorldPosition(new THREE.Vector3());
+      const viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
+      vrHud.position.copy(viewPosition).add(new THREE.Vector3(-.40,.39,-1.05).applyQuaternion(viewRotation));
+      vrHud.quaternion.copy(viewRotation);
       renderer.render(scene,camera);
     }
     renderer.setAnimationLoop(animate);
