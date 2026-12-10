@@ -41,11 +41,11 @@
 </head>
 <body>
   <div id="hud" class="hidden">
-    <div class="top"><div><div class="brand">Field test / 01</div><div class="title">Longshot Range</div></div><div class="stats"><div class="chip"><span>Score</span><b id="score">000</b></div><div class="chip"><span>Hits</span><b id="hits">0 / 10</b></div><div class="chip"><span>Time</span><b id="time">60</b></div></div></div>
+    <div class="top"><div><div class="brand">Field test / 01</div><div class="title">Longshot Range</div></div><div class="stats"><div class="chip"><span>Score</span><b id="score">000</b></div><div class="chip"><span>Hits</span><b id="hits">0 / 10</b></div><div class="chip"><span>Ammo</span><b id="ammo">5 / 5</b></div><div class="chip"><span>Time</span><b id="time">60</b></div></div></div>
     <div id="message"></div><div id="reticle"></div>
     <div class="bottom" id="hint">Look at a target and click / tap to fire · R to restart</div>
   </div>
-  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Take a quiet minute on the range. Pick out the glowing plates and tag ten before time runs out.</p><button id="play">Start range</button><p class="small">Quest: press Start range here first, then Enter VR. Point a controller at a plate and squeeze the trigger. Desktop: aim with the center reticle and click.</p></div></div>
+  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Take a quiet minute on the range. Pick out the glowing plates and tag ten before time runs out.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Point a controller and squeeze to shoot; grip to reload. Desktop: aim center + click; Space reloads.</p></div></div>
   <div id="finish" class="hidden"><div class="card"><div class="brand">Range report</div><h1 id="result-title">Range complete</h1><p id="result-copy">Nice shooting.</p><div class="result"><div class="chip"><span>Score</span><b id="final-score">000</b></div><div class="chip"><span>Targets</span><b id="final-hits">0 / 10</b></div></div><button id="again">Run it again</button></div></div>
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
@@ -77,7 +77,8 @@
       c.font='600 30px system-ui';c.fillStyle='#b8d5c6';c.fillText('LONGSHOT RANGE',36,58);
       c.font='700 56px system-ui';c.fillStyle='#eef5ef';c.fillText(`SCORE  ${String(score).padStart(3,'0')}`,36,132);
       c.font='600 36px system-ui';c.fillStyle='#c6d5cc';c.fillText(`PLATES  ${hits}/10`,36,204);
-      c.textAlign='right';c.fillStyle=seconds<=10?'#ffbd88':'#d9f1db';c.font='700 64px system-ui';c.fillText(`${Math.ceil(seconds)}s`,724,160);c.textAlign='left';vrHudTexture.needsUpdate=true;
+      c.textAlign='right';c.fillStyle=seconds<=10?'#ffbd88':'#d9f1db';c.font='700 64px system-ui';c.fillText(`${Math.ceil(seconds)}s`,724,150);
+      c.font='600 24px system-ui';c.fillStyle='#b8d5c6';c.fillText('AMMO',724,195);c.font='700 36px system-ui';c.fillStyle=ammo===0?'#ffbd88':'#eef5ef';c.fillText(`${ammo}/${magSize}`,724,235);c.textAlign='left';vrHudTexture.needsUpdate=true;
     }
 
     scene.add(new THREE.HemisphereLight('#e8f7ea', '#4d6855', 2.0));
@@ -109,31 +110,46 @@
     for(let i=0;i<2;i++) {
       const c=renderer.xr.getController(i); scene.add(c);
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-35)]),new THREE.LineBasicMaterial({color:'#c6f4d6',transparent:true,opacity:.38})); c.add(line);
-      c.userData.line=line; c.addEventListener('selectstart',()=>{if(!document.querySelector('#finish').classList.contains('hidden'))start();else shoot(c);}); controllerRays.push(c);
+      c.userData.line=line; c.addEventListener('selectstart',()=>{if(!document.querySelector('#finish').classList.contains('hidden'))start();else shoot(c);});c.addEventListener('squeezestart',reload); controllerRays.push(c);
     }
-    let active=false, score=0,hits=0,seconds=60,last=performance.now(),msgTimer=0;
-    const scoreEl=document.querySelector('#score'),hitsEl=document.querySelector('#hits'),timeEl=document.querySelector('#time'),message=document.querySelector('#message');
+    const magSize=5,shots=[],shotGeometry=new THREE.SphereGeometry(.035,8,6);
+    const shotMaterial=new THREE.MeshBasicMaterial({color:'#ffe8a3'});
+    let active=false, score=0,hits=0,seconds=60,ammo=magSize,last=performance.now(),msgTimer=0;
+    const scoreEl=document.querySelector('#score'),hitsEl=document.querySelector('#hits'),timeEl=document.querySelector('#time'),ammoEl=document.querySelector('#ammo'),message=document.querySelector('#message');
     drawVRHud();
     const setMessage=(s)=>{message.textContent=s;message.classList.add('show');clearTimeout(msgTimer);msgTimer=setTimeout(()=>message.classList.remove('show'),1000);};
-    function start(){ active=true;score=0;hits=0;seconds=60;scoreEl.textContent='000';hitsEl.textContent='0 / 10';timeEl.textContent='60';drawVRHud(); document.querySelector('#start').classList.add('hidden');document.querySelector('#finish').classList.add('hidden');document.querySelector('#hud').classList.remove('hidden');document.querySelector('#reticle').style.display=renderer.xr.isPresenting?'none':'block';targets.forEach(t=>{t.visible=true;t.userData.alive=true;});last=performance.now(); }
+    function start(){ active=true;score=0;hits=0;seconds=60;ammo=magSize;scoreEl.textContent='000';hitsEl.textContent='0 / 10';timeEl.textContent='60';ammoEl.textContent=`${ammo} / ${magSize}`;clearShots();drawVRHud(); document.querySelector('#start').classList.add('hidden');document.querySelector('#finish').classList.add('hidden');document.querySelector('#hud').classList.remove('hidden');document.querySelector('#reticle').style.display=renderer.xr.isPresenting?'none':'block';targets.forEach(t=>{t.visible=true;t.userData.alive=true;});last=performance.now(); }
     function finish(title,copy){active=false;document.querySelector('#result-title').textContent=title;document.querySelector('#result-copy').textContent=copy;document.querySelector('#final-score').textContent=String(score).padStart(3,'0');document.querySelector('#final-hits').textContent=`${hits} / 10`;document.querySelector('#finish').classList.remove('hidden');}
     document.querySelector('#play').addEventListener('click',start);
     document.querySelector('#again').addEventListener('click',start);
     document.querySelector('#hint').textContent='Point at a plate and squeeze trigger · Desktop: aim center + click · R restart';
+    function liveTargetMeshes(){return targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(c=>c.geometry.type==='CylinderGeometry'||c.geometry.type==='TorusGeometry'));}
+    function clearShots(){for(const shot of shots){scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();}shots.length=0;}
+    function updateAmmo(){ammoEl.textContent=`${ammo} / ${magSize}`;drawVRHud();}
+    function reload(){if(!active||ammo===magSize)return;ammo=magSize;updateAmmo();setMessage('Magazine reloaded');}
     function shoot(source=null){
       if(!active)return;
+      if(ammo<=0){setMessage('Out of ammo — grip / Space to reload');return;}
       let origin=new THREE.Vector3(),direction;
-      if(source){const m=new THREE.Matrix4();m.identity().extractRotation(source.matrixWorld);origin.setFromMatrixPosition(source.matrixWorld);direction=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();}
+      if(source){const m=new THREE.Matrix4().extractRotation(source.matrixWorld);origin.setFromMatrixPosition(source.matrixWorld);direction=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();}
       else {origin=camera.position.clone();direction=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();}
-      raycaster.set(origin,direction);
-      const candidates=targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(c=>c.geometry.type==='CylinderGeometry'||c.geometry.type==='TorusGeometry'));
-      const hit=raycaster.intersectObjects(candidates,false)[0];
-      if(hit){const target=hit.object.parent;if(target.userData.alive){target.userData.alive=false;target.visible=false;hits++;const points=Math.max(50,Math.round(500-hit.distance*8));score+=points;scoreEl.textContent=String(score).padStart(3,'0');hitsEl.textContent=`${hits} / 10`;drawVRHud();setMessage(`Plate hit  +${points}`);pulse(source);if(hits>=10)finish('Range clear!',`All ten plates hit with ${Math.ceil(seconds)} seconds left.`);}}
-      else setMessage('Miss');
+      ammo--;updateAmmo();
+      const start=origin.clone().addScaledVector(direction,.28);
+      const mesh=new THREE.Mesh(shotGeometry,shotMaterial);mesh.position.copy(start);scene.add(mesh);
+      const positions=new Float32Array(6);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
+      const trail=new THREE.Line(geometry,new THREE.LineBasicMaterial({color:'#ffe8a3',transparent:true,opacity:.8}));scene.add(trail);
+      shots.push({mesh,trail,previous:start.clone(),velocity:direction.clone().multiplyScalar(58),age:0,source});
+      if(ammo===0)setMessage('Last round — grip / Space to reload');
+    }
+    function hitTarget(target,distance,source){
+      if(!active||!target.userData.alive)return;
+      target.userData.alive=false;target.visible=false;hits++;
+      const points=Math.max(50,Math.round(500-distance*8));score+=points;scoreEl.textContent=String(score).padStart(3,'0');hitsEl.textContent=`${hits} / 10`;drawVRHud();setMessage(`Plate hit  +${points}`);pulse(source);
+      if(hits>=10)finish('Range clear!',`All ten plates hit with ${Math.ceil(seconds)} seconds left.`);
     }
     function pulse(source){const pad=source?.gamepad?.hapticActuators?.[0];if(pad?.pulse)pad.pulse(.35,70).catch(()=>{});}
     addEventListener('click',e=>{if(e.target===renderer.domElement)shoot();});
-    addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();});
+    addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();if(e.code==='Space'){e.preventDefault();reload();}});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
     renderer.xr.addEventListener('sessionstart',()=>{document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Point a controller at a plate and squeeze the trigger';});
     renderer.xr.addEventListener('sessionend',()=>{if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Point at a plate and squeeze trigger · Desktop: aim center + click · R restart';});
@@ -141,10 +157,19 @@
       const dt=Math.min(.05,(now-last)/1000);last=now;
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
       if(active){seconds=Math.max(0,seconds-dt);timeEl.textContent=String(Math.ceil(seconds));if(Math.ceil(seconds)!==Math.ceil(seconds+dt))drawVRHud();if(seconds<=0)finish('Time’s up',`You tagged ${hits} of 10 plates. Give it another run.`);}
+      for(let i=shots.length-1;i>=0;i--){
+        const shot=shots[i];shot.age+=dt;shot.velocity.y-=1.8*dt;
+        const next=shot.previous.clone().addScaledVector(shot.velocity,dt),step=next.clone().sub(shot.previous),distance=step.length();
+        let impacted=false;
+        if(active&&distance>0){raycaster.set(shot.previous,step.normalize());const contact=raycaster.intersectObjects(liveTargetMeshes(),false)[0];if(contact&&contact.distance<=distance+.05){hitTarget(contact.object.parent,shot.age*58,shot.source);impacted=true;}}
+        const expired=shot.age>1.8||shot.mesh.position.distanceTo(camera.position)>90;
+        if(impacted||expired){if(expired&&active)setMessage('Shot missed');scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();shots.splice(i,1);continue;}
+        shot.mesh.position.copy(next);const linePositions=shot.trail.geometry.attributes.position;linePositions.setXYZ(0,shot.previous.x,shot.previous.y,shot.previous.z);linePositions.setXYZ(1,next.x,next.y,next.z);linePositions.needsUpdate=true;shot.trail.geometry.computeBoundingSphere();shot.previous.copy(next);
+      }
       for(const c of controllerRays){
         const m=new THREE.Matrix4().extractRotation(c.matrixWorld),o=new THREE.Vector3().setFromMatrixPosition(c.matrixWorld),d=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();
         raycaster.set(o,d);
-        const live=targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(ch=>ch.geometry.type==='CylinderGeometry'||ch.geometry.type==='TorusGeometry'));
+        const live=liveTargetMeshes();
         const aimed=raycaster.intersectObjects(live,false).length>0;
         c.userData.line.material.color.set(aimed?'#a7ffbd':'#c6f4d6');c.userData.line.material.opacity=aimed?.82:.34;
       }
