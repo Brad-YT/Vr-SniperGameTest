@@ -112,8 +112,9 @@
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-35)]),new THREE.LineBasicMaterial({color:'#c6f4d6',transparent:true,opacity:.38})); c.add(line);
       c.userData.line=line; c.addEventListener('selectstart',()=>{if(!document.querySelector('#finish').classList.contains('hidden'))start();else shoot(c);});c.addEventListener('squeezestart',reload); controllerRays.push(c);
     }
-    const magSize=5,shots=[],shotGeometry=new THREE.SphereGeometry(.035,8,6);
-    const shotMaterial=new THREE.MeshBasicMaterial({color:'#ffe8a3'});
+    const magSize=5,shots=[],shotGeometry=new THREE.SphereGeometry(.075,10,8);
+    const shotMaterial=new THREE.MeshBasicMaterial({color:'#fff0b3'});
+    const trailMaterial=new THREE.MeshBasicMaterial({color:'#ffb65c',transparent:true,opacity:.9,depthWrite:false});
     let active=false, score=0,hits=0,seconds=60,ammo=magSize,last=performance.now(),msgTimer=0;
     const scoreEl=document.querySelector('#score'),hitsEl=document.querySelector('#hits'),timeEl=document.querySelector('#time'),ammoEl=document.querySelector('#ammo'),message=document.querySelector('#message');
     drawVRHud();
@@ -136,9 +137,8 @@
       ammo--;updateAmmo();
       const start=origin.clone().addScaledVector(direction,.28);
       const mesh=new THREE.Mesh(shotGeometry,shotMaterial);mesh.position.copy(start);scene.add(mesh);
-      const positions=new Float32Array(6);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
-      const trail=new THREE.Line(geometry,new THREE.LineBasicMaterial({color:'#ffe8a3',transparent:true,opacity:.8}));scene.add(trail);
-      shots.push({mesh,trail,previous:start.clone(),velocity:direction.clone().multiplyScalar(58),age:0,source});
+      const trail=new THREE.Mesh(new THREE.CylinderGeometry(.022,.022,1,6),trailMaterial);scene.add(trail);
+      shots.push({mesh,trail,previous:start.clone(),velocity:direction.clone().multiplyScalar(27),age:0,source});
       if(ammo===0)setMessage('Last round — grip / Space to reload');
     }
     function hitTarget(target,distance,source){
@@ -158,13 +158,13 @@
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
       if(active){seconds=Math.max(0,seconds-dt);timeEl.textContent=String(Math.ceil(seconds));if(Math.ceil(seconds)!==Math.ceil(seconds+dt))drawVRHud();if(seconds<=0)finish('Time’s up',`You tagged ${hits} of 10 plates. Give it another run.`);}
       for(let i=shots.length-1;i>=0;i--){
-        const shot=shots[i];shot.age+=dt;shot.velocity.y-=1.8*dt;
+        const shot=shots[i];shot.age+=dt;shot.velocity.y-=.45*dt;
         const next=shot.previous.clone().addScaledVector(shot.velocity,dt),step=next.clone().sub(shot.previous),distance=step.length();
         let impacted=false;
-        if(active&&distance>0){raycaster.set(shot.previous,step.normalize());const contact=raycaster.intersectObjects(liveTargetMeshes(),false)[0];if(contact&&contact.distance<=distance+.05){hitTarget(contact.object.parent,shot.age*58,shot.source);impacted=true;}}
-        const expired=shot.age>1.8||shot.mesh.position.distanceTo(camera.position)>90;
+        if(active&&distance>0){raycaster.set(shot.previous,step.clone().normalize());const contact=raycaster.intersectObjects(liveTargetMeshes(),false)[0];if(contact&&contact.distance<=distance+.08){hitTarget(contact.object.parent,shot.age*27,shot.source);impacted=true;}}
+        const expired=shot.age>2.6||shot.mesh.position.distanceTo(camera.position)>90;
         if(impacted||expired){if(expired&&active)setMessage('Shot missed');scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();shots.splice(i,1);continue;}
-        shot.mesh.position.copy(next);const linePositions=shot.trail.geometry.attributes.position;linePositions.setXYZ(0,shot.previous.x,shot.previous.y,shot.previous.z);linePositions.setXYZ(1,next.x,next.y,next.z);linePositions.needsUpdate=true;shot.trail.geometry.computeBoundingSphere();shot.previous.copy(next);
+        shot.mesh.position.copy(next);shot.trail.position.copy(shot.previous).add(next).multiplyScalar(.5);shot.trail.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),step.normalize());shot.trail.scale.y=Math.max(distance,.01);shot.previous.copy(next);
       }
       for(const c of controllerRays){
         const m=new THREE.Matrix4().extractRotation(c.matrixWorld),o=new THREE.Vector3().setFromMatrixPosition(c.matrixWorld),d=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();
