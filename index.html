@@ -245,7 +245,8 @@
       const c=renderer.xr.getController(i),grip=renderer.xr.getControllerGrip(i); scene.add(c);scene.add(grip);c.userData.grip=grip;controllerGrips.push(grip);
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-35)]),new THREE.LineBasicMaterial({color:'#c6f4d6',transparent:true,opacity:.38})); c.add(line);
       c.layers.set(1);line.layers.set(1);c.userData.line=line;
-      c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;c.userData.hand=createHand(grip,e.data.handedness);if(e.data.handedness==='right'){c.userData.rifle=createRifle(grip,new THREE.Vector3(0,.12,.15));c.userData.rifle.rifle.visible=weaponHeld;vrRifle=c.userData.rifle;}});
+      c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;c.userData.gamepad=e.data.gamepad;c.userData.hand=createHand(grip,e.data.handedness);if(e.data.handedness==='right'){c.userData.rifle=createRifle(grip,new THREE.Vector3(0,.12,.15));c.userData.rifle.rifle.visible=weaponHeld;vrRifle=c.userData.rifle;}});
+      c.addEventListener('disconnected',()=>{c.userData.gamepad=null;c.userData.handedness=null;});
       c.addEventListener('selectstart',()=>{if(c.userData.handedness==='right'){if(!document.querySelector('#finish').classList.contains('hidden'))start();else if(weaponHeld)shoot(c);}else if(c.userData.handedness==='left'&&active)setBinoculars(true);});
       c.addEventListener('selectend',()=>{if(c.userData.handedness==='left')setBinoculars(false);});
       c.addEventListener('squeezestart',()=>{if(c.userData.handedness==='right')handleRightGrip(c);});controllerRays.push(c);
@@ -405,8 +406,8 @@
     function movePlayer(dt,headPosition,headRotation){
       let moveX=0,moveY=0,turnX=0;
       if(renderer.xr.isPresenting){
-        const sources=renderer.xr.getSession()?.inputSources||[];
-        const left=sources.find(s=>s.handedness==='left')?.gamepad,right=sources.find(s=>s.handedness==='right')?.gamepad;
+        const left=controllerRays.find(c=>c.userData.handedness==='left')?.userData.gamepad;
+        const right=controllerRays.find(c=>c.userData.handedness==='right')?.userData.gamepad;
         if(left?.axes?.length>=4){moveX=Math.abs(left.axes[2])>.16?left.axes[2]:0;moveY=Math.abs(left.axes[3])>.16?left.axes[3]:0;}
         if(right?.axes?.length>=4)turnX=right.axes[2]||0;
         snapTurnCooldown=Math.max(0,snapTurnCooldown-dt);
@@ -449,7 +450,7 @@
       let view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
       let viewPosition=view.getWorldPosition(new THREE.Vector3());
       let viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
-      movePlayer(dt,viewPosition,viewRotation);
+      try{movePlayer(dt,viewPosition,viewRotation);}catch(error){console.error('Range locomotion error:',error);}
       view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;viewPosition=view.getWorldPosition(new THREE.Vector3());viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
       if(renderer.xr.isPresenting){
         const right=controllerRays.find(c=>c.userData.handedness==='right');
