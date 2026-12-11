@@ -137,6 +137,10 @@
       rifle.traverse(o=>o.layers.set(1));scopeCamera.layers.set(0);
       return {rifle,lens,reticle,scopeCamera};
     }
+    const scopeOverlay=new THREE.Group();scopeOverlay.visible=false;scene.add(scopeOverlay);
+    const scopeView=new THREE.Mesh(new THREE.CircleGeometry(.20,48),scopeMaterial);scopeOverlay.add(scopeView);
+    const scopeViewReticle=new THREE.Mesh(new THREE.CircleGeometry(.20,48),scopeReticleMaterial);scopeViewReticle.position.z=.003;scopeOverlay.add(scopeViewReticle);
+    const scopeRim=new THREE.Mesh(new THREE.TorusGeometry(.207,.022,8,48),new THREE.MeshBasicMaterial({color:'#101719'}));scopeRim.position.z=.006;scopeOverlay.add(scopeRim);
     // A clean, non-realistic floating center marker for desktop fallback.
     const raycaster=new THREE.Raycaster();
     const controllerRays=[];
@@ -149,7 +153,8 @@
       c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;if(e.data.handedness==='right'){c.userData.rifle=createRifle(c,new THREE.Vector3(0,-.11,-.12));vrRifle=c.userData.rifle;}});
       c.addEventListener('selectstart',()=>{if(c.userData.handedness==='left'){setScope(true);return;}if(!document.querySelector('#finish').classList.contains('hidden'))start();else shoot(c);});
       c.addEventListener('selectend',()=>{if(c.userData.handedness==='left')setScope(false);});
-      c.addEventListener('squeezestart',()=>{if(c.userData.handedness==='right')reload();});controllerRays.push(c);
+      c.addEventListener('squeezestart',()=>{if(c.userData.handedness==='right')reload();else setScope(true);});
+      c.addEventListener('squeezeend',()=>{if(c.userData.handedness==='left')setScope(false);});controllerRays.push(c);
     }
     const magSize=5,shots=[],shotGeometry=new THREE.SphereGeometry(.075,10,8);
     const shotMaterial=new THREE.MeshBasicMaterial({color:'#fff0b3'});
@@ -160,7 +165,7 @@
     const setMessage=(s)=>{message.textContent=s;message.classList.add('show');clearTimeout(msgTimer);msgTimer=setTimeout(()=>message.classList.remove('show'),1000);};
     function setScope(value){
       scopeActive=value;
-      if(renderer.xr.isPresenting){if(vrRifle){vrRifle.lens.visible=value;vrRifle.reticle.visible=value;}for(const c of controllerRays)if(c.userData.handedness==='right')c.userData.line.visible=!value;}
+      if(renderer.xr.isPresenting){scopeOverlay.visible=value;for(const c of controllerRays)if(c.userData.handedness==='right')c.userData.line.visible=!value;}
       else {camera.fov=value?24:70;camera.updateProjectionMatrix();}
       drawVRHud();
     }
@@ -202,8 +207,8 @@
     addEventListener('contextmenu',e=>e.preventDefault());
     addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();if(e.code==='Space'){e.preventDefault();reload();}});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-    renderer.xr.addEventListener('sessionstart',()=>{camera.fov=70;camera.updateProjectionMatrix();setScope(false);document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger: scope · Right grip: reload';});
-    renderer.xr.addEventListener('sessionend',()=>{setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger: scope · Right grip: reload';});
+    renderer.xr.addEventListener('sessionstart',()=>{desktopRifle.rifle.visible=false;camera.fov=70;camera.updateProjectionMatrix();setScope(false);document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger or grip: scope · Right grip: reload';});
+    renderer.xr.addEventListener('sessionend',()=>{desktopRifle.rifle.visible=true;setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger or grip: scope · Right grip: reload';});
     function animate(now){
       const dt=Math.min(.05,(now-last)/1000);last=now;
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
@@ -229,10 +234,11 @@
       const viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
       vrHud.position.copy(viewPosition).add(new THREE.Vector3(-.40,.39,-1.05).applyQuaternion(viewRotation));
       vrHud.quaternion.copy(viewRotation);
+      scopeOverlay.position.copy(viewPosition).add(new THREE.Vector3(0,0,-.72).applyQuaternion(viewRotation));scopeOverlay.quaternion.copy(viewRotation);
       if(scopeActive&&renderer.xr.isPresenting&&vrRifle){
         const wasVisible=vrHud.visible,wasXr=renderer.xr.enabled,previousTarget=renderer.getRenderTarget();
-        try{vrHud.visible=false;renderer.xr.enabled=false;renderer.setRenderTarget(scopeTarget);renderer.clear();vrRifle.scopeCamera.updateMatrixWorld(true);renderer.render(scene,vrRifle.scopeCamera);}
-        finally{renderer.setRenderTarget(previousTarget);renderer.xr.enabled=wasXr;vrHud.visible=wasVisible;}
+        try{vrHud.visible=false;scopeOverlay.visible=false;renderer.xr.enabled=false;renderer.setRenderTarget(scopeTarget);renderer.clear();vrRifle.scopeCamera.updateWorldMatrix(true,false);renderer.render(scene,vrRifle.scopeCamera);}
+        finally{renderer.setRenderTarget(previousTarget);renderer.xr.enabled=wasXr;vrHud.visible=wasVisible;scopeOverlay.visible=scopeActive;}
       }
       renderer.render(scene,camera);
     }
