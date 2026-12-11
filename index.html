@@ -45,7 +45,7 @@
     <div id="message"></div><div id="reticle"></div>
     <div class="bottom" id="hint">Look at a target and click / tap to fire · R to restart</div>
   </div>
-  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Reach over your right shoulder and grip to draw the rifle. Right trigger fires; left trigger or grip scopes; right grip reloads while holding the rifle. Desktop: click to fire, hold right mouse to zoom, Space reloads.</p></div></div>
+  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Reach over your right shoulder and grip to draw the rifle. Right trigger fires; bring the mounted optic close to your eye and line it up to scope. Right grip reloads while holding the rifle. Desktop: click to fire, hold right mouse to zoom, Space reloads.</p></div></div>
   <div id="finish" class="hidden"><div class="card"><div class="brand">Range report</div><h1 id="result-title">Range complete</h1><p id="result-copy">Nice shooting.</p><div class="result"><div class="chip"><span>Score</span><b id="final-score">000</b></div><div class="chip"><span>Targets</span><b id="final-hits">0 / 10</b></div></div><button id="again">Run it again</button></div></div>
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
@@ -138,20 +138,24 @@
       rifle.traverse(o=>o.layers.set(1));scopeCamera.layers.set(0);
       return {rifle,lens,reticle,scopeCamera};
     }
-    function createHand(parent){
+    function createHand(parent,handedness){
       const hand=new THREE.Group();parent.add(hand);
-      const glove=new THREE.MeshStandardMaterial({color:'#b98f70',roughness:.9});
-      const cuff=new THREE.MeshStandardMaterial({color:'#354944',roughness:.95});
-      const palm=new THREE.Mesh(new THREE.SphereGeometry(.065,10,8),glove);palm.scale.set(.86,.62,.72);palm.position.set(0,-.12,-.12);hand.add(palm);
-      const jointGeo=new THREE.SphereGeometry(.024,8,6);
+      const glove=new THREE.MeshStandardMaterial({color:'#9eaa91',roughness:.88});
+      const cuff=new THREE.MeshStandardMaterial({color:'#34443d',roughness:.95});
+      const seam=new THREE.MeshStandardMaterial({color:'#c0b59a',roughness:.9});
+      const palm=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),glove);palm.scale.set(.061,.043,.052);palm.position.set(0,-.105,-.12);hand.add(palm);
+      const fingerGeo=new THREE.CapsuleGeometry(.012,.042,4,8,1);
+      const fingers=[];
       for(let i=0;i<4;i++){
         const x=(i-1.5)*.029;
-        const finger=new THREE.Mesh(jointGeo,glove);finger.scale.set(.78,1.28,.76);finger.position.set(x,-.145,-.19-Math.abs(i-1.5)*.006);hand.add(finger);
-        const tip=new THREE.Mesh(jointGeo,glove);tip.scale.set(.72,1.05,.72);tip.position.set(x,-.13,-.225-Math.abs(i-1.5)*.006);hand.add(tip);
+        const finger=new THREE.Mesh(fingerGeo,glove);finger.rotation.x=-Math.PI/2;finger.rotation.z=(i-1.5)*-.035;finger.position.set(x,-.125,-.174-Math.abs(i-1.5)*.004);hand.add(finger);fingers.push(finger);
+        const tip=new THREE.Mesh(fingerGeo,glove);tip.scale.set(.88,.68,.88);tip.rotation.x=-1.08;tip.rotation.z=(i-1.5)*-.06;tip.position.set(x,-.137,-.217-Math.abs(i-1.5)*.004);hand.add(tip);fingers.push(tip);
       }
-      const thumb=new THREE.Mesh(jointGeo,glove);thumb.scale.set(1.05,1.2,.82);thumb.position.set(.065,-.105,-.15);thumb.rotation.z=-.65;hand.add(thumb);
-      const sleeve=new THREE.Mesh(new THREE.CylinderGeometry(.045,.052,.075,8),cuff);sleeve.rotation.x=Math.PI/2;sleeve.position.set(0,-.12,-.055);hand.add(sleeve);
-      hand.traverse(o=>o.layers.set(1));return hand;
+      const side=handedness==='left'?-1:1;
+      const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(.014,.045,4,8,1),glove);thumb.position.set(side*.064,-.087,-.145);thumb.rotation.set(-1.05,0,-side*.82);hand.add(thumb);fingers.push(thumb);
+      const backhand=new THREE.Mesh(new THREE.BoxGeometry(.064,.012,.047),seam);backhand.position.set(0,-.068,-.115);hand.add(backhand);
+      const cuffMesh=new THREE.Mesh(new THREE.CylinderGeometry(.043,.05,.07,12),cuff);cuffMesh.rotation.x=Math.PI/2;cuffMesh.position.set(0,-.105,-.057);hand.add(cuffMesh);
+      hand.traverse(o=>o.layers.set(1));hand.userData.fingers=fingers;return hand;
     }
     const holsterAnchor=new THREE.Group();scene.add(holsterAnchor);
     const holsterRifle=createRifle(holsterAnchor,new THREE.Vector3());
@@ -167,11 +171,9 @@
       const c=renderer.xr.getController(i); scene.add(c);
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-35)]),new THREE.LineBasicMaterial({color:'#c6f4d6',transparent:true,opacity:.38})); c.add(line);
       c.layers.set(1);line.layers.set(1);c.userData.line=line;
-      c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;c.userData.hand=createHand(c);if(e.data.handedness==='right'){c.userData.rifle=createRifle(c,new THREE.Vector3(0,-.11,-.12));c.userData.rifle.rifle.visible=weaponHeld;vrRifle=c.userData.rifle;}});
-      c.addEventListener('selectstart',()=>{if(c.userData.handedness==='left'){setScope(true);return;}if(!document.querySelector('#finish').classList.contains('hidden'))start();else if(weaponHeld)shoot(c);});
-      c.addEventListener('selectend',()=>{if(c.userData.handedness==='left')setScope(false);});
-      c.addEventListener('squeezestart',()=>{if(c.userData.handedness==='right')handleRightGrip(c);else setScope(true);});
-      c.addEventListener('squeezeend',()=>{if(c.userData.handedness==='left')setScope(false);});controllerRays.push(c);
+      c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;c.userData.hand=createHand(c,e.data.handedness);if(e.data.handedness==='right'){c.userData.rifle=createRifle(c,new THREE.Vector3(0,-.11,-.12));c.userData.rifle.rifle.visible=weaponHeld;vrRifle=c.userData.rifle;}});
+      c.addEventListener('selectstart',()=>{if(c.userData.handedness==='right'){if(!document.querySelector('#finish').classList.contains('hidden'))start();else if(weaponHeld)shoot(c);}});
+      c.addEventListener('squeezestart',()=>{if(c.userData.handedness==='right')handleRightGrip(c);});controllerRays.push(c);
     }
     const magSize=5,shots=[],shotGeometry=new THREE.SphereGeometry(.075,10,8);
     const shotMaterial=new THREE.MeshBasicMaterial({color:'#fff0b3'});
@@ -181,11 +183,26 @@
     drawVRHud();
     const setMessage=(s)=>{message.textContent=s;message.classList.add('show');clearTimeout(msgTimer);msgTimer=setTimeout(()=>message.classList.remove('show'),1000);};
     function setScope(value){
-      if(value&&!weaponHeld)return;
+      if(value&&!weaponHeld)value=false;
+      const changed=scopeActive!==value;
       scopeActive=value;
-      if(renderer.xr.isPresenting){if(vrRifle){vrRifle.lens.visible=value;vrRifle.reticle.visible=value;}for(const c of controllerRays)if(c.userData.handedness==='right')c.userData.line.visible=!value;}
+      if(vrRifle){const show=renderer.xr.isPresenting&&value;vrRifle.lens.visible=show;vrRifle.reticle.visible=show;}
+      if(renderer.xr.isPresenting){for(const c of controllerRays)if(c.userData.handedness==='right')c.userData.line.visible=!value;}
       else {camera.fov=value?24:70;camera.updateProjectionMatrix();}
-      drawVRHud();
+      if(changed)drawVRHud();
+    }
+    function updateAutoScope(viewPosition,viewRotation){
+      if(!renderer.xr.isPresenting||!weaponHeld||!vrRifle){setScope(false);return;}
+      vrRifle.scopeCamera.updateWorldMatrix(true,false);
+      const opticPosition=vrRifle.scopeCamera.getWorldPosition(new THREE.Vector3());
+      const opticRotation=vrRifle.scopeCamera.getWorldQuaternion(new THREE.Quaternion());
+      const eyeForward=new THREE.Vector3(0,0,-1).applyQuaternion(viewRotation);
+      const opticForward=new THREE.Vector3(0,0,-1).applyQuaternion(opticRotation);
+      const distanceLimit=scopeActive ? .68 : .58;
+      const alignmentLimit=scopeActive ? .72 : .82;
+      const closeEnough=opticPosition.distanceTo(viewPosition)<distanceLimit;
+      const linedUp=eyeForward.dot(opticForward)>alignmentLimit;
+      setScope(closeEnough&&linedUp);
     }
     function updateHolster(viewPosition,viewRotation){
       if(!holsterReady)return;
@@ -240,8 +257,8 @@
     addEventListener('contextmenu',e=>e.preventDefault());
     addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();if(e.code==='Space'){e.preventDefault();reload();}});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-    renderer.xr.addEventListener('sessionstart',()=>{desktopRifle.rifle.visible=false;camera.fov=70;camera.updateProjectionMatrix();const view=renderer.xr.getCamera(camera);const q=view.getWorldQuaternion(new THREE.Quaternion());const yaw=new THREE.Euler().setFromQuaternion(q,'YXZ').y;holsterYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);holsterReady=true;weaponHeld=false;canGrab=false;holsterRifle.rifle.visible=true;for(const c of controllerRays)if(c.userData.rifle)c.userData.rifle.rifle.visible=false;setScope(false);drawVRHud();document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Reach over right shoulder + grip: draw · Right trigger: fire · Left trigger/grip: scope · Right grip: reload';});
-    renderer.xr.addEventListener('sessionend',()=>{desktopRifle.rifle.visible=true;holsterReady=false;holsterRifle.rifle.visible=false;weaponHeld=false;canGrab=false;for(const c of controllerRays)if(c.userData.rifle)c.userData.rifle.rifle.visible=false;setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger: scope · Right grip: reload';});
+    renderer.xr.addEventListener('sessionstart',()=>{desktopRifle.rifle.visible=false;camera.fov=70;camera.updateProjectionMatrix();const view=renderer.xr.getCamera(camera);const q=view.getWorldQuaternion(new THREE.Quaternion());const yaw=new THREE.Euler().setFromQuaternion(q,'YXZ').y;holsterYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);holsterReady=true;weaponHeld=false;canGrab=false;holsterRifle.rifle.visible=true;for(const c of controllerRays)if(c.userData.rifle)c.userData.rifle.rifle.visible=false;setScope(false);drawVRHud();document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Reach over right shoulder + grip: draw · Right trigger: fire · Bring optic to eye to scope · Right grip: reload';});
+    renderer.xr.addEventListener('sessionend',()=>{desktopRifle.rifle.visible=true;holsterReady=false;holsterRifle.rifle.visible=false;weaponHeld=false;canGrab=false;for(const c of controllerRays)if(c.userData.rifle)c.userData.rifle.rifle.visible=false;setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Right mouse: scope · Space: reload';});
     function animate(now){
       const dt=Math.min(.05,(now-last)/1000);last=now;
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
@@ -265,7 +282,7 @@
       const view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
       const viewPosition=view.getWorldPosition(new THREE.Vector3());
       const viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
-      if(renderer.xr.isPresenting)updateHolster(viewPosition,viewRotation);
+      if(renderer.xr.isPresenting){updateHolster(viewPosition,viewRotation);updateAutoScope(viewPosition,viewRotation);}
       vrHud.position.copy(viewPosition).add(new THREE.Vector3(-.40,.39,-1.05).applyQuaternion(viewRotation));
       vrHud.quaternion.copy(viewRotation);
       if(scopeActive&&renderer.xr.isPresenting&&vrRifle){
