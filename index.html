@@ -45,7 +45,7 @@
     <div id="message"></div><div id="reticle"></div>
     <div class="bottom" id="hint">Look at a target and click / tap to fire · R to restart</div>
   </div>
-  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Reach over your right shoulder and grip to draw the rifle. Right trigger fires; bring the mounted optic close to your eye and line it up to scope. Right grip reloads while holding the rifle. Desktop: click to fire, hold right mouse to zoom, Space reloads.</p></div></div>
+  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Reach over your right shoulder and grip to draw the rifle. Right trigger fires; raise the optic to your eye to scope. When empty, use your left hand to pull the magazine, reach to the waist pouch for a fresh one, then seat it in the rifle. Desktop: click to fire, hold right mouse to zoom, Space reloads.</p></div></div>
   <div id="finish" class="hidden"><div class="card"><div class="brand">Range report</div><h1 id="result-title">Range complete</h1><p id="result-copy">Nice shooting.</p><div class="result"><div class="chip"><span>Score</span><b id="final-score">000</b></div><div class="chip"><span>Targets</span><b id="final-hits">0 / 10</b></div></div><button id="again">Run it again</button></div></div>
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
@@ -76,7 +76,8 @@
     function drawVRHud(){
       const c=vrHudContext;c.clearRect(0,0,768,256);c.fillStyle='rgba(8,17,20,.78)';c.beginPath();c.roundRect(8,8,752,240,28);c.fill();
       c.font='600 30px system-ui';c.fillStyle='#b8d5c6';c.fillText('LONGSHOT RANGE',36,58);
-      c.textAlign='right';c.font='700 22px system-ui';c.fillStyle=weaponHeld?'#d9f1db':canGrab?'#ffd36a':'#b8d5c6';c.fillText(weaponHeld?'RIFLE READY':canGrab?'GRIP TO DRAW':'REACH BACK TO DRAW',724,58);c.textAlign='left';
+      const status=!weaponHeld?(canGrab?'GRIP TO DRAW':'REACH BACK TO DRAW'):reloadState==='spent'?'PULL EMPTY MAG':reloadState==='empty-hand'?'TAKE FRESH MAG':reloadState==='fresh-hand'?'SEAT MAG':scopeActive?'SCOPE ACTIVE':'RIFLE READY';
+      c.textAlign='right';c.font='700 22px system-ui';c.fillStyle=reloadState==='spent'||reloadState==='empty-hand'||reloadState==='fresh-hand'||canGrab?'#ffd36a':'#b8d5c6';c.fillText(status,724,58);c.textAlign='left';
       c.font='700 56px system-ui';c.fillStyle='#eef5ef';c.fillText(`SCORE  ${String(score).padStart(3,'0')}`,36,132);
       c.font='600 36px system-ui';c.fillStyle='#c6d5cc';c.fillText(`PLATES  ${hits}/10`,36,204);
       c.textAlign='center';c.fillStyle=streak>=3?'#ffd36a':'#b8d5c6';c.font='700 30px system-ui';c.fillText(streak?`${streak} HIT STREAK`:'BUILD A STREAK',390,204);
@@ -117,67 +118,95 @@
     const scopeReticleTexture=new THREE.CanvasTexture(scopeReticleCanvas);scopeReticleTexture.colorSpace=THREE.SRGBColorSpace;
     const scopeReticleMaterial=new THREE.MeshBasicMaterial({map:scopeReticleTexture,transparent:true,depthTest:false,side:THREE.DoubleSide});
     const rifleMaterials={body:mat('#29373a',.58),trim:mat('#131d20',.45),stock:mat('#76654b',.82),accent:mat('#bd9a5d',.6),glass:mat('#8cb6a7',.22)};
+    function createMagazine(parent,position,fresh=false){
+      const mag=new THREE.Group();mag.position.copy(position);parent.add(mag);
+      const bodyMat=mat(fresh?'#52634c':'#202a2d',.72),baseMat=mat('#11191b',.62);
+      const body=new THREE.Mesh(new THREE.BoxGeometry(.072,.125,.092),bodyMat);body.position.y=-.01;mag.add(body);
+      const base=new THREE.Mesh(new THREE.BoxGeometry(.082,.018,.10),baseMat);base.position.set(0,-.077,0);mag.add(base);
+      for(let i=0;i<3;i++){const rib=new THREE.Mesh(new THREE.BoxGeometry(.076,.008,.095),baseMat);rib.position.set(0,-.052+i*.035,0);mag.add(rib);}
+      mag.userData.bodyMaterial=bodyMat;mag.userData.basePosition=position.clone();return mag;
+    }
     function createRifle(parent,offset){
       const rifle=new THREE.Group();rifle.position.copy(offset);parent.add(rifle);
       const box=(size,position,material)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(...size),material);m.position.set(...position);rifle.add(m);return m;};
       const tube=(radius,length,position,material)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,length,12),material);m.rotation.x=Math.PI/2;m.position.set(...position);rifle.add(m);return m;};
+      const link=(a,b,radius,material)=>{const d=new THREE.Vector3(...b).sub(new THREE.Vector3(...a));const m=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,d.length(),8),material);m.position.copy(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());rifle.add(m);return m;};
       box([.14,.13,.38],[0,0,-.27],rifleMaterials.body);
       box([.115,.11,.30],[0,-.005,.045],rifleMaterials.stock);
+      box([.13,.045,.24],[0,.075,.025],rifleMaterials.stock);
       box([.13,.13,.07],[0,0,.20],rifleMaterials.trim);
       box([.09,.16,.12],[0,-.12,-.15],rifleMaterials.stock).rotation.x=-.18;
+      box([.105,.10,.28],[0,-.015,-.54],rifleMaterials.body);
+      box([.085,.028,.31],[0,.055,-.54],rifleMaterials.trim);
       tube(.027,.56,[0,.005,-.70],rifleMaterials.trim);
       tube(.041,.08,[0,.005,-.98],rifleMaterials.accent);
+      tube(.032,.055,[0,.005,-.56],rifleMaterials.accent);
       box([.10,.035,.17],[0,.09,-.28],rifleMaterials.trim);
       tube(.047,.30,[0,.16,-.30],rifleMaterials.body);
       tube(.071,.075,[0,.16,-.13],rifleMaterials.trim);
       tube(.086,.075,[0,.16,-.48],rifleMaterials.trim);
+      const ringA=new THREE.Mesh(new THREE.TorusGeometry(.055,.009,8,20),rifleMaterials.accent);ringA.position.set(0,.16,-.21);rifle.add(ringA);
+      const ringB=ringA.clone();ringB.position.z=-.39;rifle.add(ringB);
       box([.04,.075,.06],[0,.105,-.27],rifleMaterials.accent);
+      const bolt=new THREE.Mesh(new THREE.CylinderGeometry(.009,.009,.075,8),rifleMaterials.trim);bolt.rotation.z=Math.PI/2;bolt.position.set(.075,.015,-.28);rifle.add(bolt);
+      const boltKnob=new THREE.Mesh(new THREE.SphereGeometry(.018,8,6),rifleMaterials.accent);boltKnob.position.set(.115,.015,-.28);rifle.add(boltKnob);
+      const guard=new THREE.Mesh(new THREE.TorusGeometry(.045,.009,6,16),rifleMaterials.trim);guard.position.set(0,-.115,-.23);rifle.add(guard);
+      link([-.075,-.055,-.64],[-.12,-.29,-.68],.012,rifleMaterials.trim);link([.075,-.055,-.64],[.12,-.29,-.68],.012,rifleMaterials.trim);
+      box([.055,.016,.045],[-.12,-.30,-.68],rifleMaterials.accent);box([.055,.016,.045],[.12,-.30,-.68],rifleMaterials.accent);
+      const magPosition=new THREE.Vector3(0,-.18,-.29);const magazine=createMagazine(rifle,magPosition);
       const lens=new THREE.Mesh(new THREE.CircleGeometry(.061,32),scopeMaterial);lens.position.set(0,.16,-.085);lens.visible=false;rifle.add(lens);
       const reticle=new THREE.Mesh(new THREE.CircleGeometry(.061,32),scopeReticleMaterial);reticle.position.set(0,.16,-.082);reticle.visible=false;rifle.add(reticle);
       const scopeCamera=new THREE.PerspectiveCamera(18,1,.05,140);scopeCamera.position.set(0,.16,-.10);scopeCamera.layers.set(0);rifle.add(scopeCamera);
       rifle.traverse(o=>o.layers.set(1));scopeCamera.layers.set(0);
-      return {rifle,lens,reticle,scopeCamera};
+      return {rifle,lens,reticle,scopeCamera,magazine,baseMagazine:magazine,magPosition};
     }
     function createHand(parent,handedness){
       const hand=new THREE.Group();parent.add(hand);
-      const glove=new THREE.MeshStandardMaterial({color:'#9eaa91',roughness:.88});
+      const glove=new THREE.MeshStandardMaterial({color:'#b89a7d',roughness:.96});
       const cuff=new THREE.MeshStandardMaterial({color:'#34443d',roughness:.95});
-      const seam=new THREE.MeshStandardMaterial({color:'#c0b59a',roughness:.9});
-      const palm=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),glove);palm.scale.set(.061,.043,.052);palm.position.set(0,-.105,-.12);hand.add(palm);
-      const fingerGeo=new THREE.CapsuleGeometry(.012,.042,4,8,1);
+      const seam=new THREE.MeshStandardMaterial({color:'#756452',roughness:.9});
+      const palm=new THREE.Mesh(new THREE.SphereGeometry(1,20,16),glove);palm.scale.set(.055,.072,.031);palm.position.set(0,0,0);hand.add(palm);
+      const fingerGeo=new THREE.CapsuleGeometry(.011,.052,5,10,1);
       const fingers=[];
       for(let i=0;i<4;i++){
-        const x=(i-1.5)*.029;
-        const finger=new THREE.Mesh(fingerGeo,glove);finger.rotation.x=-Math.PI/2;finger.rotation.z=(i-1.5)*-.035;finger.position.set(x,-.125,-.174-Math.abs(i-1.5)*.004);hand.add(finger);fingers.push(finger);
-        const tip=new THREE.Mesh(fingerGeo,glove);tip.scale.set(.88,.68,.88);tip.rotation.x=-1.08;tip.rotation.z=(i-1.5)*-.06;tip.position.set(x,-.137,-.217-Math.abs(i-1.5)*.004);hand.add(tip);fingers.push(tip);
+        const x=(i-1.5)*.025;
+        const finger=new THREE.Mesh(fingerGeo,glove);finger.rotation.x=-1.15;finger.rotation.z=(i-1.5)*-.045;finger.position.set(x,-.025,-.045);hand.add(finger);fingers.push(finger);
+        const tip=new THREE.Mesh(fingerGeo,glove);tip.scale.set(.88,.68,.88);tip.rotation.x=-.72;tip.rotation.z=(i-1.5)*-.07;tip.position.set(x,-.045,-.075);hand.add(tip);fingers.push(tip);
       }
       const side=handedness==='left'?-1:1;
-      const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(.014,.045,4,8,1),glove);thumb.position.set(side*.064,-.087,-.145);thumb.rotation.set(-1.05,0,-side*.82);hand.add(thumb);fingers.push(thumb);
-      const backhand=new THREE.Mesh(new THREE.BoxGeometry(.064,.012,.047),seam);backhand.position.set(0,-.068,-.115);hand.add(backhand);
-      const cuffMesh=new THREE.Mesh(new THREE.CylinderGeometry(.043,.05,.07,12),cuff);cuffMesh.rotation.x=Math.PI/2;cuffMesh.position.set(0,-.105,-.057);hand.add(cuffMesh);
+      const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(.012,.055,5,10,1),glove);thumb.position.set(side*.055,-.005,-.015);thumb.rotation.set(-.75,0,-side*.9);hand.add(thumb);fingers.push(thumb);
+      const backhand=new THREE.Mesh(new THREE.BoxGeometry(.048,.012,.042),seam);backhand.position.set(0,.045,.004);hand.add(backhand);
+      const cuffMesh=new THREE.Mesh(new THREE.CylinderGeometry(.037,.044,.075,12),cuff);cuffMesh.rotation.x=Math.PI/2;cuffMesh.position.set(0,0,.065);hand.add(cuffMesh);
       hand.traverse(o=>o.layers.set(1));hand.userData.fingers=fingers;return hand;
     }
     const holsterAnchor=new THREE.Group();scene.add(holsterAnchor);
     const holsterRifle=createRifle(holsterAnchor,new THREE.Vector3());
     holsterRifle.rifle.rotation.set(0,Math.PI/2,.2);holsterRifle.rifle.visible=false;
-    const strap=new THREE.Mesh(new THREE.BoxGeometry(.055,.62,.025),new THREE.MeshStandardMaterial({color:'#493f32',roughness:1}));strap.position.set(-.12,-.02,.025);strap.rotation.z=-.28;strap.layers.set(1);holsterAnchor.add(strap);
+    const strap=new THREE.Mesh(new THREE.BoxGeometry(.055,.62,.025),new THREE.MeshStandardMaterial({color:'#493f32',roughness:1}));strap.position.set(-.12,-.02,.025);strap.rotation.z=-.28;strap.layers.set(1);strap.visible=false;holsterAnchor.add(strap);
+    const ammoPouch=new THREE.Group();scene.add(ammoPouch);ammoPouch.visible=false;ammoPouch.layers.set(1);
+    const pouchBody=new THREE.Mesh(new THREE.BoxGeometry(.15,.18,.09),mat('#3f4942',.95));pouchBody.layers.set(1);ammoPouch.add(pouchBody);
+    let spareMagazine=createMagazine(ammoPouch,new THREE.Vector3(0,.045,-.012),true);spareMagazine.traverse(o=>o.layers.set(1));
+    let reloadState='loaded';
     let holsterYaw=new THREE.Quaternion(),holsterReady=false,weaponHeld=false,canGrab=false;
     // A clean, non-realistic floating center marker for desktop fallback.
     const raycaster=new THREE.Raycaster();
-    const controllerRays=[];
+    const controllerRays=[],controllerGrips=[];
     let vrRifle=null;
     const desktopRifle=createRifle(camera,new THREE.Vector3(.27,-.20,-.36));
     for(let i=0;i<2;i++) {
-      const c=renderer.xr.getController(i); scene.add(c);
+      const c=renderer.xr.getController(i),grip=renderer.xr.getControllerGrip(i); scene.add(c);scene.add(grip);c.userData.grip=grip;controllerGrips.push(grip);
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-35)]),new THREE.LineBasicMaterial({color:'#c6f4d6',transparent:true,opacity:.38})); c.add(line);
       c.layers.set(1);line.layers.set(1);c.userData.line=line;
-      c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;c.userData.hand=createHand(c,e.data.handedness);if(e.data.handedness==='right'){c.userData.rifle=createRifle(c,new THREE.Vector3(0,-.11,-.12));c.userData.rifle.rifle.visible=weaponHeld;vrRifle=c.userData.rifle;}});
+      c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;c.userData.hand=createHand(grip,e.data.handedness);if(e.data.handedness==='right'){c.userData.rifle=createRifle(grip,new THREE.Vector3(0,.12,.15));c.userData.rifle.rifle.visible=weaponHeld;vrRifle=c.userData.rifle;}});
       c.addEventListener('selectstart',()=>{if(c.userData.handedness==='right'){if(!document.querySelector('#finish').classList.contains('hidden'))start();else if(weaponHeld)shoot(c);}});
       c.addEventListener('squeezestart',()=>{if(c.userData.handedness==='right')handleRightGrip(c);});controllerRays.push(c);
     }
-    const magSize=5,shots=[],shotGeometry=new THREE.SphereGeometry(.075,10,8);
-    const shotMaterial=new THREE.MeshBasicMaterial({color:'#fff0b3'});
-    const trailMaterial=new THREE.MeshBasicMaterial({color:'#ffb65c',transparent:true,opacity:.9,depthWrite:false});
+    const magSize=5,shots=[];
+    const bulletBodyGeometry=new THREE.CylinderGeometry(.012,.012,.06,8);
+    const bulletTipGeometry=new THREE.ConeGeometry(.012,.04,8);
+    const bulletBodyMaterial=new THREE.MeshStandardMaterial({color:'#9d6944',metalness:.58,roughness:.32});
+    const bulletTipMaterial=new THREE.MeshStandardMaterial({color:'#d8c79a',metalness:.48,roughness:.34});
+    const trailMaterial=new THREE.MeshBasicMaterial({color:'#e9b56b',transparent:true,opacity:.48,depthWrite:false});
     let active=false, score=0,hits=0,streak=0,bestStreak=0,seconds=60,ammo=magSize,scopeActive=false,last=performance.now(),msgTimer=0;
     const scoreEl=document.querySelector('#score'),hitsEl=document.querySelector('#hits'),streakEl=document.querySelector('#streak'),timeEl=document.querySelector('#time'),ammoEl=document.querySelector('#ammo'),message=document.querySelector('#message');
     drawVRHud();
@@ -209,37 +238,69 @@
       holsterAnchor.position.copy(viewPosition).add(new THREE.Vector3(.30,-.24,.22).applyQuaternion(holsterYaw));
       holsterAnchor.quaternion.copy(holsterYaw);
       const right=controllerRays.find(c=>c.userData.handedness==='right');
-      const near=!!right&&right.getWorldPosition(new THREE.Vector3()).distanceTo(holsterAnchor.position)<.46;
+      const rightGrip=right?.userData.grip;
+      const near=!!rightGrip&&rightGrip.getWorldPosition(new THREE.Vector3()).distanceTo(holsterAnchor.position)<.46;
       if(!weaponHeld&&near!==canGrab){canGrab=near;drawVRHud();}
     }
     function handleRightGrip(controller){
-      const near=controller.getWorldPosition(new THREE.Vector3()).distanceTo(holsterAnchor.position)<.46;
+      const grip=controller.userData.grip;
+      const near=!!grip&&grip.getWorldPosition(new THREE.Vector3()).distanceTo(holsterAnchor.position)<.46;
       if(!weaponHeld&&near&&controller.userData.rifle){weaponHeld=true;canGrab=false;holsterRifle.rifle.visible=false;vrRifle=controller.userData.rifle;vrRifle.rifle.visible=true;drawVRHud();setMessage('Sniper drawn');return;}
-      if(weaponHeld&&near){weaponHeld=false;vrRifle.rifle.visible=false;holsterRifle.rifle.visible=true;setScope(false);canGrab=false;drawVRHud();setMessage('Sniper stowed');return;}
-      if(weaponHeld)reload();
+      if(weaponHeld&&near){weaponHeld=false;vrRifle.rifle.visible=false;holsterRifle.rifle.visible=true;setScope(false);canGrab=false;drawVRHud();setMessage('Sniper stowed');}
     }
-    function start(){ active=true;score=0;hits=0;streak=0;bestStreak=0;seconds=60;ammo=magSize;scoreEl.textContent='000';hitsEl.textContent='0 / 10';streakEl.textContent='0';timeEl.textContent='60';ammoEl.textContent=`${ammo} / ${magSize}`;clearShots();drawVRHud(); document.querySelector('#start').classList.add('hidden');document.querySelector('#finish').classList.add('hidden');document.querySelector('#hud').classList.remove('hidden');document.querySelector('#reticle').style.display=renderer.xr.isPresenting?'none':'block';targets.forEach(t=>{t.visible=true;t.userData.alive=true;});last=performance.now(); }
+    function start(){ active=true;score=0;hits=0;streak=0;bestStreak=0;seconds=60;ammo=magSize;resetMagazineState();scoreEl.textContent='000';hitsEl.textContent='0 / 10';streakEl.textContent='0';timeEl.textContent='60';ammoEl.textContent=`${ammo} / ${magSize}`;clearShots();drawVRHud(); document.querySelector('#start').classList.add('hidden');document.querySelector('#finish').classList.add('hidden');document.querySelector('#hud').classList.remove('hidden');document.querySelector('#reticle').style.display=renderer.xr.isPresenting?'none':'block';targets.forEach(t=>{t.visible=true;t.userData.alive=true;});last=performance.now(); }
     function finish(title,copy){active=false;document.querySelector('#result-title').textContent=title;document.querySelector('#result-copy').textContent=`${copy} Best streak: ${bestStreak}.`;document.querySelector('#final-score').textContent=String(score).padStart(3,'0');document.querySelector('#final-hits').textContent=`${hits} / 10`;document.querySelector('#finish').classList.remove('hidden');}
     document.querySelector('#play').addEventListener('click',start);
     document.querySelector('#again').addEventListener('click',start);
-    document.querySelector('#hint').textContent='Reach over right shoulder + grip: draw · Right trigger: fire · Left trigger/grip: scope · Right grip: reload';
+    document.querySelector('#hint').textContent='Reach over right shoulder + grip to draw · Right trigger fires · Raise optic to eye to scope · Reload by hand';
     function liveTargetMeshes(){return targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(c=>c.geometry.type==='CylinderGeometry'||c.geometry.type==='TorusGeometry'));}
     function clearShots(){for(const shot of shots){scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();}shots.length=0;}
+    function resetMagazineState(){
+      reloadState='loaded';ammoPouch.visible=false;
+      if(vrRifle){
+        const base=vrRifle.baseMagazine;
+        if(vrRifle.magazine&&vrRifle.magazine!==base){vrRifle.magazine.parent?.remove(vrRifle.magazine);vrRifle.magazine.visible=false;}
+        base.parent?.remove(base);vrRifle.rifle.add(base);base.position.copy(vrRifle.magPosition);base.quaternion.identity();base.visible=true;vrRifle.magazine=base;
+      }
+      if(spareMagazine.parent!==ammoPouch){spareMagazine.parent?.remove(spareMagazine);spareMagazine=createMagazine(ammoPouch,new THREE.Vector3(0,.045,-.012),true);spareMagazine.traverse(o=>o.layers.set(1));}
+      spareMagazine.visible=true;
+    }
     function updateAmmo(){ammoEl.textContent=`${ammo} / ${magSize}`;drawVRHud();}
-    function reload(){if(!active||ammo===magSize)return;ammo=magSize;updateAmmo();setMessage('Magazine reloaded');}
+    function reload(){if(renderer.xr.isPresenting||!active||ammo===magSize)return;ammo=magSize;reloadState='loaded';updateAmmo();setMessage('Magazine reloaded');}
+    function updateManualReload(viewPosition){
+      if(!active||!renderer.xr.isPresenting||!weaponHeld||!vrRifle){ammoPouch.visible=false;return;}
+      const left=controllerRays.find(c=>c.userData.handedness==='left'),leftGrip=left?.userData.grip;
+      if(!leftGrip)return;
+      ammoPouch.visible=true;ammoPouch.position.copy(viewPosition).add(new THREE.Vector3(-.28,-.46,-.10).applyQuaternion(holsterYaw));ammoPouch.quaternion.copy(holsterYaw);
+      const handPosition=leftGrip.getWorldPosition(new THREE.Vector3());
+      const magSocket=vrRifle.rifle.localToWorld(vrRifle.magPosition.clone());
+      if(reloadState==='spent'&&handPosition.distanceTo(magSocket)<.17){
+        leftGrip.attach(vrRifle.magazine);vrRifle.magazine.position.set(0,-.02,-.10);vrRifle.magazine.quaternion.identity();reloadState='empty-hand';drawVRHud();return;
+      }
+      if(reloadState==='empty-hand'&&handPosition.distanceTo(ammoPouch.position)<.22){
+        leftGrip.remove(vrRifle.magazine);vrRifle.magazine.visible=false;leftGrip.attach(spareMagazine);spareMagazine.position.set(0,-.02,-.10);spareMagazine.quaternion.identity();reloadState='fresh-hand';drawVRHud();return;
+      }
+      if(reloadState==='fresh-hand'&&handPosition.distanceTo(magSocket)<.17){
+        leftGrip.remove(spareMagazine);vrRifle.rifle.add(spareMagazine);spareMagazine.position.copy(vrRifle.magPosition);spareMagazine.quaternion.identity();spareMagazine.visible=true;vrRifle.magazine=spareMagazine;
+        spareMagazine=createMagazine(ammoPouch,new THREE.Vector3(0,.045,-.012),true);spareMagazine.traverse(o=>o.layers.set(1));ammo=magSize;reloadState='loaded';updateAmmo();setMessage('Magazine seated');
+      }
+    }
     function shoot(source=null){
       if(!active)return;
       if(source&&!weaponHeld)return;
-      if(ammo<=0){setMessage('Out of ammo — grip / Space to reload');return;}
+      if(ammo<=0){setMessage(source?'Reach with left hand: remove mag, take a fresh one, insert':'Press Space to reload');return;}
       let origin=new THREE.Vector3(),direction;
       if(source){const m=new THREE.Matrix4().extractRotation(source.matrixWorld);origin.setFromMatrixPosition(source.matrixWorld);direction=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();const rifle=source.userData.rifle;if(rifle)origin=rifle.rifle.localToWorld(new THREE.Vector3(0,0,-1.0));}
       else {direction=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();origin=desktopRifle.rifle.localToWorld(new THREE.Vector3(0,0,-1.0));}
-      ammo--;updateAmmo();
+      ammo--;if(ammo===0)reloadState='spent';updateAmmo();
       const start=origin.clone().addScaledVector(direction,.28);
-      const mesh=new THREE.Mesh(shotGeometry,shotMaterial);mesh.position.copy(start);scene.add(mesh);
-      const trail=new THREE.Mesh(new THREE.CylinderGeometry(.022,.022,1,6),trailMaterial);scene.add(trail);
-      shots.push({mesh,trail,previous:start.clone(),velocity:direction.clone().multiplyScalar(27),age:0,source});
-      if(ammo===0)setMessage('Last round — grip / Space to reload');
+      const mesh=new THREE.Group();
+      const body=new THREE.Mesh(bulletBodyGeometry,bulletBodyMaterial);body.rotation.x=Math.PI/2;mesh.add(body);
+      const tip=new THREE.Mesh(bulletTipGeometry,bulletTipMaterial);tip.rotation.x=-Math.PI/2;tip.position.z=-.047;mesh.add(tip);
+      mesh.position.copy(start);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);scene.add(mesh);
+      const trail=new THREE.Mesh(new THREE.CylinderGeometry(.007,.007,1,6),trailMaterial);scene.add(trail);
+      shots.push({mesh,trail,previous:start.clone(),velocity:direction.clone().multiplyScalar(34),age:0,source});
+      if(ammo===0)setMessage(source?'Empty — reload by hand':'Empty — press Space');
     }
     function hitTarget(target,distance,source){
       if(!active||!target.userData.alive)return;
@@ -257,20 +318,20 @@
     addEventListener('contextmenu',e=>e.preventDefault());
     addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();if(e.code==='Space'){e.preventDefault();reload();}});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-    renderer.xr.addEventListener('sessionstart',()=>{desktopRifle.rifle.visible=false;camera.fov=70;camera.updateProjectionMatrix();const view=renderer.xr.getCamera(camera);const q=view.getWorldQuaternion(new THREE.Quaternion());const yaw=new THREE.Euler().setFromQuaternion(q,'YXZ').y;holsterYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);holsterReady=true;weaponHeld=false;canGrab=false;holsterRifle.rifle.visible=true;for(const c of controllerRays)if(c.userData.rifle)c.userData.rifle.rifle.visible=false;setScope(false);drawVRHud();document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Reach over right shoulder + grip: draw · Right trigger: fire · Bring optic to eye to scope · Right grip: reload';});
-    renderer.xr.addEventListener('sessionend',()=>{desktopRifle.rifle.visible=true;holsterReady=false;holsterRifle.rifle.visible=false;weaponHeld=false;canGrab=false;for(const c of controllerRays)if(c.userData.rifle)c.userData.rifle.rifle.visible=false;setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Right mouse: scope · Space: reload';});
+    renderer.xr.addEventListener('sessionstart',()=>{desktopRifle.rifle.visible=false;camera.fov=70;camera.updateProjectionMatrix();const view=renderer.xr.getCamera(camera);const q=view.getWorldQuaternion(new THREE.Quaternion());const yaw=new THREE.Euler().setFromQuaternion(q,'YXZ').y;holsterYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);holsterReady=true;weaponHeld=false;canGrab=false;resetMagazineState();ammo=magSize;ammoEl.textContent=`${ammo} / ${magSize}`;holsterRifle.rifle.visible=true;strap.visible=true;for(const c of controllerRays){if(c.userData.rifle)c.userData.rifle.rifle.visible=false;if(c.userData.hand)c.userData.hand.visible=true;c.userData.line.visible=true;}setScope(false);drawVRHud();document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Reach over right shoulder + grip: draw · Right trigger: fire · Raise optic to eye to scope · Reload by hand';});
+    renderer.xr.addEventListener('sessionend',()=>{desktopRifle.rifle.visible=true;holsterReady=false;holsterRifle.rifle.visible=false;strap.visible=false;weaponHeld=false;canGrab=false;for(const c of controllerRays){if(c.userData.rifle)c.userData.rifle.rifle.visible=false;if(c.userData.hand)c.userData.hand.visible=false;c.userData.line.visible=false;}if(spareMagazine.parent!==ammoPouch)spareMagazine.visible=false;setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Right mouse: scope · Space: reload';});
     function animate(now){
       const dt=Math.min(.05,(now-last)/1000);last=now;
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
       if(active){seconds=Math.max(0,seconds-dt);timeEl.textContent=String(Math.ceil(seconds));if(Math.ceil(seconds)!==Math.ceil(seconds+dt))drawVRHud();if(seconds<=0)finish('Time’s up',`You tagged ${hits} of 10 plates. Give it another run.`);}
       for(let i=shots.length-1;i>=0;i--){
-        const shot=shots[i];shot.age+=dt;shot.velocity.y-=.45*dt;
+        const shot=shots[i];shot.age+=dt;shot.velocity.multiplyScalar(Math.exp(-.012*dt));shot.velocity.y-=1.05*dt;
         const next=shot.previous.clone().addScaledVector(shot.velocity,dt),step=next.clone().sub(shot.previous),distance=step.length();
         let impacted=false;
-        if(active&&distance>0){raycaster.set(shot.previous,step.clone().normalize());const contact=raycaster.intersectObjects(liveTargetMeshes(),false)[0];if(contact&&contact.distance<=distance+.08){hitTarget(contact.object.parent,shot.age*27,shot.source);impacted=true;}}
+        if(active&&distance>0){raycaster.set(shot.previous,step.clone().normalize());const contact=raycaster.intersectObjects(liveTargetMeshes(),false)[0];if(contact&&contact.distance<=distance+.08){hitTarget(contact.object.parent,shot.age*34,shot.source);impacted=true;}}
         const expired=shot.age>2.6||shot.mesh.position.distanceTo(camera.position)>90;
         if(impacted||expired){if(expired&&active){streak=0;streakEl.textContent='0';drawVRHud();setMessage('Miss — streak reset');}scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();shots.splice(i,1);continue;}
-        shot.mesh.position.copy(next);shot.trail.position.copy(shot.previous).add(next).multiplyScalar(.5);shot.trail.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),step.normalize());shot.trail.scale.y=Math.max(distance,.01);shot.previous.copy(next);
+        shot.mesh.position.copy(next);shot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),shot.velocity.clone().normalize());shot.trail.position.copy(shot.previous).add(next).multiplyScalar(.5);shot.trail.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),step.normalize());shot.trail.scale.y=Math.max(distance,.01);shot.previous.copy(next);
       }
       for(const c of controllerRays){
         const m=new THREE.Matrix4().extractRotation(c.matrixWorld),o=new THREE.Vector3().setFromMatrixPosition(c.matrixWorld),d=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();
@@ -282,7 +343,12 @@
       const view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
       const viewPosition=view.getWorldPosition(new THREE.Vector3());
       const viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
-      if(renderer.xr.isPresenting){updateHolster(viewPosition,viewRotation);updateAutoScope(viewPosition,viewRotation);}
+      if(renderer.xr.isPresenting){
+        const right=controllerRays.find(c=>c.userData.handedness==='right');
+        const grip=right?.userData.grip;
+        if(weaponHeld&&vrRifle&&grip){const gripRotation=grip.getWorldQuaternion(new THREE.Quaternion()),aimRotation=right.getWorldQuaternion(new THREE.Quaternion());vrRifle.rifle.quaternion.copy(gripRotation.invert().multiply(aimRotation));}
+        updateHolster(viewPosition,viewRotation);updateManualReload(viewPosition);updateAutoScope(viewPosition,viewRotation);
+      }
       vrHud.position.copy(viewPosition).add(new THREE.Vector3(-.40,.39,-1.05).applyQuaternion(viewRotation));
       vrHud.quaternion.copy(viewRotation);
       if(scopeActive&&renderer.xr.isPresenting&&vrRifle){
