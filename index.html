@@ -45,7 +45,7 @@
     <div id="message"></div><div id="reticle"></div>
     <div class="bottom" id="hint">Look at a target and click / tap to fire · R to restart</div>
   </div>
-  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Reach over your right shoulder and grip to draw the rifle. Right trigger fires; raise the optic to your eye to scope. When empty, use your left hand to pull the magazine, reach to the waist pouch for a fresh one, then seat it in the rifle. Desktop: click to fire, hold right mouse to zoom, Space reloads.</p></div></div>
+  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Left stick moves and right stick snap-turns. Reach over your right shoulder and grip to draw the rifle. Right trigger fires; raise the optic to your eye to scope. When empty, use your left hand to pull the magazine, reach to the waist pouch for a fresh one, then seat it in the rifle. Desktop: WASD moves, Q/E turns, click fires, right mouse scopes, B shows binoculars, Space reloads.</p></div></div>
   <div id="finish" class="hidden"><div class="card"><div class="brand">Range report</div><h1 id="result-title">Range complete</h1><p id="result-copy">Nice shooting.</p><div class="result"><div class="chip"><span>Score</span><b id="final-score">000</b></div><div class="chip"><span>Targets</span><b id="final-hits">0 / 10</b></div></div><button id="again">Run it again</button></div></div>
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
@@ -57,7 +57,7 @@
     const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .05, 140);
     camera.position.set(0, 1.62, 4.5);
     camera.layers.enable(1);
-    scene.add(camera);
+    const playerRig=new THREE.Group();scene.add(playerRig);playerRig.add(camera);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     renderer.setSize(innerWidth, innerHeight);
@@ -96,6 +96,27 @@
     for(let i=0;i<12;i++) { const hill=new THREE.Mesh(new THREE.ConeGeometry(10+Math.random()*11,8+Math.random()*9,7),hillMat); hill.position.set((i-5.5)*15,2.5,-45-Math.random()*28); hill.rotation.y=Math.random()*2; range.add(hill); }
     // Low, abstract range dividers and distant lane markers.
     for(let x=-1;x<=1;x++) { const post=new THREE.Mesh(new THREE.BoxGeometry(.12,1.4,.12),mat('#5d705d')); post.position.set(x*3,.7,-9); scene.add(post); }
+    // Low-poly firing bays, lane edging, wind flags and scrub give the range landmarks as you move.
+    const rangeProps=new THREE.Group();scene.add(rangeProps);
+    const propBox=(size,position,color,roughness=.9)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(...size),mat(color,roughness));m.position.set(...position);rangeProps.add(m);return m;};
+    const path=new THREE.Mesh(new THREE.PlaneGeometry(5,24),mat('#907d60'));path.rotation.x=-Math.PI/2;path.position.set(0,.006,-3);rangeProps.add(path);
+    for(const x of [-4.3,4.3]){
+      for(const dx of [-1.1,1.1])for(const z of [2.8,1.2])propBox([.10,2.2,.10],[x+dx,1.1,z],'#4a5147');
+      propBox([2.4,.12,1.7],[x,2.25,2.0],'#6a705f');
+      propBox([2.7,.08,.12],[x,.04,-.4],'#6b5942');
+      for(let n=0;n<3;n++){const sand=propBox([.48,.28,.35],[x+(n-1)*.48,.18,-.05],'#a18b68');sand.rotation.y=(n-1)*.12;}
+      propBox([.62,.54,.62],[x+(x<0?1:-1)*1.2,.27,1.0],'#4d5549');
+    }
+    for(const x of [-10,-7,7,10]){
+      const pole=propBox([.06,3.6,.06],[x,1.8,-6],'#596256');
+      const pennant=new THREE.Mesh(new THREE.BoxGeometry(.62,.22,.035),mat(x<0?'#d1aa62':'#b97f60'));pennant.position.set(x+(x<0?.31:-.31),3.25,-6);pennant.layers.enable(1);rangeProps.add(pennant);
+      const crate=propBox([.9,.65,.85],[x,.32,-2.8],'#59614e');crate.rotation.y=x<0?.16:-.16;
+    }
+    for(let i=0;i<22;i++){
+      const side=i%2?1:-1,z=-8-Math.random()*38,x=side*(12+Math.random()*7),scale=.45+Math.random()*.9;
+      const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(scale,0),mat(i%3?'#73816e':'#8c8b73'));rock.position.set(x,scale*.52,z);rock.rotation.set(Math.random(),Math.random()*3,Math.random());rangeProps.add(rock);
+      const shrub=new THREE.Mesh(new THREE.ConeGeometry(.45*scale,.9*scale,5),mat('#586e50'));shrub.position.set(x+(Math.random()-.5)*1.5,.35*scale,z+.6);rangeProps.add(shrub);
+    }
     const targets=[];
     const colors=['#f1c96a','#ed8f72','#8bd5bc','#b4a3ef','#f1eee0'];
     for(let i=0;i<10;i++) {
@@ -115,9 +136,16 @@
     const scopeTarget=new THREE.WebGLRenderTarget(320,320,{depthBuffer:true,stencilBuffer:false});
     const scopeMaterial=new THREE.MeshBasicMaterial({map:scopeTarget.texture,side:THREE.DoubleSide});
     const scopeReticleCanvas=document.createElement('canvas');scopeReticleCanvas.width=256;scopeReticleCanvas.height=256;
-    const rc=scopeReticleCanvas.getContext('2d');rc.strokeStyle='rgba(229,255,225,.95)';rc.fillStyle='rgba(229,255,225,.95)';rc.lineWidth=2;rc.beginPath();rc.arc(128,128,119,0,Math.PI*2);rc.moveTo(128,22);rc.lineTo(128,96);rc.moveTo(128,160);rc.lineTo(128,234);rc.moveTo(22,128);rc.lineTo(96,128);rc.moveTo(160,128);rc.lineTo(234,128);rc.stroke();
-    for(let n=1;n<=4;n++){for(const sign of [-1,1]){rc.beginPath();rc.arc(128+sign*n*13,128,2.5,0,Math.PI*2);rc.fill();}rc.beginPath();rc.moveTo(121,128+n*16);rc.lineTo(135,128+n*16);rc.moveTo(121,128-n*16);rc.lineTo(135,128-n*16);rc.stroke();}
-    rc.beginPath();rc.moveTo(122,128);rc.lineTo(134,128);rc.moveTo(128,122);rc.lineTo(128,134);rc.stroke();rc.beginPath();rc.arc(128,128,3,0,Math.PI*2);rc.fill();
+    const rc=scopeReticleCanvas.getContext('2d');let scopeRange=null,scopeRangeSeenAt=0,lastScopeDrawRange=-1;
+    function drawScopeReticle(range=null){
+      rc.clearRect(0,0,256,256);rc.strokeStyle='rgba(229,255,225,.95)';rc.fillStyle='rgba(229,255,225,.95)';rc.lineWidth=2;rc.beginPath();rc.arc(128,128,119,0,Math.PI*2);rc.moveTo(128,22);rc.lineTo(128,96);rc.moveTo(128,160);rc.lineTo(128,234);rc.moveTo(22,128);rc.lineTo(96,128);rc.moveTo(160,128);rc.lineTo(234,128);rc.stroke();
+      for(let n=1;n<=4;n++){for(const sign of [-1,1]){rc.beginPath();rc.arc(128+sign*n*13,128,2.5,0,Math.PI*2);rc.fill();}rc.beginPath();rc.moveTo(121,128+n*16);rc.lineTo(135,128+n*16);rc.moveTo(121,128-n*16);rc.lineTo(135,128-n*16);rc.stroke();}
+      rc.beginPath();rc.moveTo(122,128);rc.lineTo(134,128);rc.moveTo(128,122);rc.lineTo(128,134);rc.stroke();rc.beginPath();rc.arc(128,128,3,0,Math.PI*2);rc.fill();
+      const marker=(distance,label,highlight=false)=>{const time=distance/34,drop=.5*1.05*time*time,angle=Math.atan(drop/distance),y=128+angle/(Math.PI/20)*128;const aimRotation=vrRifle?.scopeCamera?.getWorldQuaternion(new THREE.Quaternion())||new THREE.Quaternion();const windRight=new THREE.Vector3(1,0,0).dot(new THREE.Vector3(1,0,0).applyQuaternion(aimRotation));const drift=.5*windX*time*time*windRight;const x=128+Math.atan(drift/distance)/(Math.PI/20)*128;if(y>22&&y<234){rc.strokeStyle=highlight?'#ffd36a':'rgba(229,255,225,.8)';rc.fillStyle=rc.strokeStyle;rc.lineWidth=highlight?3:2;rc.beginPath();rc.moveTo(x-6,y-4);rc.lineTo(x,y+3);rc.lineTo(x+6,y-4);rc.stroke();rc.font=highlight?'bold 11px system-ui':'10px system-ui';rc.fillText(label,x+10,y+3);}};
+      for(const d of [20,40,60])marker(d,String(d));if(range!==null)marker(range,`${Math.round(range)}m`,true);
+      if(range!==null){rc.font='bold 13px system-ui';rc.textAlign='center';rc.fillStyle='#ffd36a';rc.fillText(`RANGE ${Math.round(range)} m`,128,18);rc.textAlign='left';}
+      scopeReticleTexture.needsUpdate=true;
+    }
     const scopeReticleTexture=new THREE.CanvasTexture(scopeReticleCanvas);scopeReticleTexture.colorSpace=THREE.SRGBColorSpace;
     const scopeReticleMaterial=new THREE.MeshBasicMaterial({map:scopeReticleTexture,transparent:true,depthTest:false,side:THREE.DoubleSide});
     const binocularTarget=new THREE.WebGLRenderTarget(320,320,{depthBuffer:true,stencilBuffer:false});
@@ -211,6 +239,7 @@
     const raycaster=new THREE.Raycaster();
     const controllerRays=[],controllerGrips=[];
     let vrRifle=null;
+    drawScopeReticle();
     const desktopRifle=createRifle(camera,new THREE.Vector3(.27,-.20,-.36));
     for(let i=0;i<2;i++) {
       const c=renderer.xr.getController(i),grip=renderer.xr.getControllerGrip(i); scene.add(c);scene.add(grip);c.userData.grip=grip;controllerGrips.push(grip);
@@ -256,6 +285,8 @@
       if(value&&!weaponHeld)value=false;
       const changed=scopeActive!==value;
       scopeActive=value;
+      if(changed&&value&&binocularRange!==null){scopeRange=binocularRange;scopeRangeSeenAt=performance.now();lastScopeDrawRange=Math.round(scopeRange);drawScopeReticle(scopeRange);}
+      if(changed&&!value){scopeRange=null;lastScopeDrawRange=-1;drawScopeReticle();}
       if(vrRifle){const show=renderer.xr.isPresenting&&value;vrRifle.lens.visible=show;vrRifle.reticle.visible=show;}
       if(renderer.xr.isPresenting){for(const c of controllerRays)if(c.userData.handedness==='right')c.userData.line.visible=!value;}
       else {camera.fov=value?24:70;camera.updateProjectionMatrix();}
@@ -293,7 +324,7 @@
     function finish(title,copy){active=false;document.querySelector('#result-title').textContent=title;document.querySelector('#result-copy').textContent=`${copy} Best streak: ${bestStreak}.`;document.querySelector('#final-score').textContent=String(score).padStart(3,'0');document.querySelector('#final-hits').textContent=`${hits} / 10`;document.querySelector('#finish').classList.remove('hidden');}
     document.querySelector('#play').addEventListener('click',start);
     document.querySelector('#again').addEventListener('click',start);
-    document.querySelector('#hint').textContent='Right grip at shoulder: draw · Right trigger: fire · Raise optic to scope · Hold left trigger for rangefinding binoculars · Reload by hand';
+    document.querySelector('#hint').textContent='WASD: move · Q/E: turn · Click: fire · Right mouse: scope · B: binocular rangefinder · Space: reload';
     function liveTargetMeshes(){return targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(c=>c.geometry.type==='CylinderGeometry'||c.geometry.type==='TorusGeometry'));}
     function clearShots(){for(const shot of shots){scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();}shots.length=0;}
     function resetMagazineState(){
@@ -332,7 +363,7 @@
       if(ammo<=0){setMessage(source?'Reach with left hand: remove mag, take a fresh one, insert':'Press Space to reload');return;}
       let origin=new THREE.Vector3(),direction;
       if(source){const m=new THREE.Matrix4().extractRotation(source.matrixWorld);origin.setFromMatrixPosition(source.matrixWorld);direction=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();const rifle=source.userData.rifle;if(rifle)origin=rifle.rifle.localToWorld(new THREE.Vector3(0,0,-1.0));}
-      else {direction=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();origin=desktopRifle.rifle.localToWorld(new THREE.Vector3(0,0,-1.0));}
+      else {direction=new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();origin=desktopRifle.rifle.localToWorld(new THREE.Vector3(0,0,-1.0));}
       ammo--;if(ammo===0)reloadState='spent';updateAmmo();
       if(source?.userData.hand)source.userData.hand.userData.triggerAt=performance.now();
       const start=origin.clone().addScaledVector(direction,.28);
@@ -360,11 +391,38 @@
     addEventListener('pointerdown',e=>{if(e.button===2)setScope(true);});
     addEventListener('pointerup',e=>{if(e.button===2&&!renderer.xr.isPresenting)setScope(false);});
     addEventListener('contextmenu',e=>e.preventDefault());
-    addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();if(e.key.toLowerCase()==='b')setBinoculars(true);if(e.code==='Space'){e.preventDefault();reload();}});
-    addEventListener('keyup',e=>{if(e.key.toLowerCase()==='b')setBinoculars(false);});
+    const movementKeys=new Set();let snapTurnCooldown=0,snapTurnArmed=true;
+    addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE'].includes(e.code))movementKeys.add(e.code);if(e.key.toLowerCase()==='r')start();if(e.key.toLowerCase()==='b')setBinoculars(true);if(e.code==='Space'){e.preventDefault();reload();}});
+    addEventListener('keyup',e=>{movementKeys.delete(e.code);if(e.key.toLowerCase()==='b')setBinoculars(false);});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-    renderer.xr.addEventListener('sessionstart',()=>{desktopRifle.rifle.visible=false;camera.fov=70;camera.updateProjectionMatrix();const view=renderer.xr.getCamera(camera);const q=view.getWorldQuaternion(new THREE.Quaternion());const yaw=new THREE.Euler().setFromQuaternion(q,'YXZ').y;holsterYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);holsterReady=true;weaponHeld=false;canGrab=false;resetMagazineState();ammo=magSize;ammoEl.textContent=`${ammo} / ${magSize}`;holsterRifle.rifle.visible=true;strap.visible=true;for(const c of controllerRays){if(c.userData.rifle)c.userData.rifle.rifle.visible=false;if(c.userData.hand)c.userData.hand.visible=true;c.userData.line.visible=true;}setScope(false);drawVRHud();document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Right grip at shoulder: draw · Right trigger: fire · Raise optic: scope · Hold left trigger: binocular rangefinder · Reload by hand';});
-    renderer.xr.addEventListener('sessionend',()=>{desktopRifle.rifle.visible=true;holsterReady=false;holsterRifle.rifle.visible=false;strap.visible=false;weaponHeld=false;canGrab=false;for(const c of controllerRays){if(c.userData.rifle)c.userData.rifle.rifle.visible=false;if(c.userData.hand)c.userData.hand.visible=false;c.userData.line.visible=false;}if(spareMagazine.parent!==ammoPouch)spareMagazine.visible=false;setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Right mouse: scope · Space: reload';});
+    renderer.xr.addEventListener('sessionstart',()=>{desktopRifle.rifle.visible=false;camera.fov=70;camera.updateProjectionMatrix();const view=renderer.xr.getCamera(camera);const q=view.getWorldQuaternion(new THREE.Quaternion());const yaw=new THREE.Euler().setFromQuaternion(q,'YXZ').y;holsterYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);holsterReady=true;weaponHeld=false;canGrab=false;resetMagazineState();ammo=magSize;ammoEl.textContent=`${ammo} / ${magSize}`;holsterRifle.rifle.visible=true;strap.visible=true;for(const c of controllerRays){if(c.userData.rifle)c.userData.rifle.rifle.visible=false;if(c.userData.hand)c.userData.hand.visible=true;c.userData.line.visible=true;}setScope(false);drawVRHud();document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Left stick: move · Right stick: snap turn · Yellow scope chevron: aim · Left trigger: binoculars · Right trigger: fire';});
+    renderer.xr.addEventListener('sessionend',()=>{desktopRifle.rifle.visible=true;holsterReady=false;holsterRifle.rifle.visible=false;strap.visible=false;weaponHeld=false;canGrab=false;for(const c of controllerRays){if(c.userData.rifle)c.userData.rifle.rifle.visible=false;if(c.userData.hand)c.userData.hand.visible=false;c.userData.line.visible=false;}if(spareMagazine.parent!==ammoPouch)spareMagazine.visible=false;setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='WASD: move · Q/E: turn · Click: fire · Right mouse: scope · B: binoculars · Space: reload';});
+    function rotateRigAtHead(angle,headPosition){
+      const before=headPosition.clone();playerRig.rotation.y+=angle;playerRig.updateMatrixWorld(true);
+      const updatedView=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
+      const after=updatedView.getWorldPosition(new THREE.Vector3());playerRig.position.add(before.sub(after));playerRig.updateMatrixWorld(true);
+    }
+    function movePlayer(dt,headPosition,headRotation){
+      let moveX=0,moveY=0,turnX=0;
+      if(renderer.xr.isPresenting){
+        const sources=renderer.xr.getSession()?.inputSources||[];
+        const left=sources.find(s=>s.handedness==='left')?.gamepad,right=sources.find(s=>s.handedness==='right')?.gamepad;
+        if(left?.axes?.length>=4){moveX=Math.abs(left.axes[2])>.16?left.axes[2]:0;moveY=Math.abs(left.axes[3])>.16?left.axes[3]:0;}
+        if(right?.axes?.length>=4)turnX=right.axes[2]||0;
+        snapTurnCooldown=Math.max(0,snapTurnCooldown-dt);
+        if(Math.abs(turnX)<.28)snapTurnArmed=true;
+        else if(Math.abs(turnX)>.72&&snapTurnArmed&&snapTurnCooldown===0){rotateRigAtHead(-Math.sign(turnX)*Math.PI/6,headPosition);snapTurnArmed=false;snapTurnCooldown=.28;}
+      }else{
+        moveX=(movementKeys.has('KeyD')?1:0)-(movementKeys.has('KeyA')?1:0);
+        moveY=(movementKeys.has('KeyS')?1:0)-(movementKeys.has('KeyW')?1:0);
+        const turn=(movementKeys.has('KeyQ')?1:0)-(movementKeys.has('KeyE')?1:0);turnX=turn;
+        if(turn)rotateRigAtHead(turn*1.7*dt,headPosition);
+      }
+      const forward=new THREE.Vector3(0,0,-1).applyQuaternion(headRotation);forward.y=0;forward.normalize();
+      const right=new THREE.Vector3(1,0,0).applyQuaternion(headRotation);right.y=0;right.normalize();
+      const motion=right.multiplyScalar(moveX).addScaledVector(forward,-moveY);
+      if(motion.lengthSq()>.001){motion.normalize().multiplyScalar(2.6*dt);playerRig.position.add(motion);playerRig.position.x=THREE.MathUtils.clamp(playerRig.position.x,-16,16);playerRig.position.z=THREE.MathUtils.clamp(playerRig.position.z,-28,3.5);playerRig.updateMatrixWorld(true);}
+    }
     function animate(now){
       const dt=Math.min(.05,(now-last)/1000);last=now;
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
@@ -374,7 +432,7 @@
         const next=shot.previous.clone().addScaledVector(shot.velocity,dt),step=next.clone().sub(shot.previous),distance=step.length();
         let impacted=false;
         if(active&&distance>0){raycaster.set(shot.previous,step.clone().normalize());const contact=raycaster.intersectObjects(liveTargetMeshes(),false)[0];if(contact&&contact.distance<=distance+.08){sparkImpact(contact.point);hitTarget(contact.object.parent,shot.age*34,shot.source);impacted=true;}}
-        const expired=shot.age>2.6||shot.mesh.position.distanceTo(camera.position)>90;
+        const expired=shot.age>2.6;
         if(impacted||expired){if(expired&&active){streak=0;streakEl.textContent='0';drawVRHud();setMessage('Miss — streak reset');}scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();shots.splice(i,1);continue;}
         shot.mesh.position.copy(next);shot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),shot.velocity.clone().normalize());shot.trail.position.copy(shot.previous).add(next).multiplyScalar(.5);shot.trail.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),step.normalize());shot.trail.scale.y=Math.max(distance,.01);shot.previous.copy(next);
       }
@@ -388,9 +446,11 @@
         const aimed=raycaster.intersectObjects(live,false).length>0;
         c.userData.line.material.color.set(aimed?'#a7ffbd':'#c6f4d6');c.userData.line.material.opacity=aimed?.82:.34;
       }
-      const view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
-      const viewPosition=view.getWorldPosition(new THREE.Vector3());
-      const viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
+      let view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
+      let viewPosition=view.getWorldPosition(new THREE.Vector3());
+      let viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
+      movePlayer(dt,viewPosition,viewRotation);
+      view=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;viewPosition=view.getWorldPosition(new THREE.Vector3());viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
       if(renderer.xr.isPresenting){
         const right=controllerRays.find(c=>c.userData.handedness==='right');
         const grip=right?.userData.grip;
@@ -406,7 +466,7 @@
       if(binocularsActive){binocularOverlay.position.copy(viewPosition).add(new THREE.Vector3(0,-.045,-.08).applyQuaternion(viewRotation));binocularOverlay.quaternion.copy(viewRotation);binocularCamera.position.copy(viewPosition);binocularCamera.quaternion.copy(viewRotation);drawRangeReadout(now);const previousTarget=renderer.getRenderTarget(),wasXr=renderer.xr.enabled;try{renderer.xr.enabled=false;renderer.setRenderTarget(binocularTarget);renderer.clear();renderer.render(scene,binocularCamera);}finally{renderer.setRenderTarget(previousTarget);renderer.xr.enabled=wasXr;}}
       if(scopeActive&&renderer.xr.isPresenting&&vrRifle){
         const wasVisible=vrHud.visible,wasXr=renderer.xr.enabled,previousTarget=renderer.getRenderTarget();
-        try{vrHud.visible=false;renderer.xr.enabled=false;renderer.setRenderTarget(scopeTarget);renderer.clear();vrRifle.scopeCamera.updateWorldMatrix(true,false);renderer.render(scene,vrRifle.scopeCamera);}
+        try{vrHud.visible=false;renderer.xr.enabled=false;renderer.setRenderTarget(scopeTarget);renderer.clear();vrRifle.scopeCamera.updateWorldMatrix(true,false);raycaster.setFromCamera(new THREE.Vector2(0,0),vrRifle.scopeCamera);const rangeHit=raycaster.intersectObjects(liveTargetMeshes(),false)[0];if(rangeHit){scopeRange=vrRifle.scopeCamera.getWorldPosition(new THREE.Vector3()).distanceTo(rangeHit.point);scopeRangeSeenAt=now;}else if(now-scopeRangeSeenAt>2500)scopeRange=null;const rangeBucket=scopeRange===null?-1:Math.round(scopeRange);if(rangeBucket!==lastScopeDrawRange){lastScopeDrawRange=rangeBucket;drawScopeReticle(scopeRange);}renderer.render(scene,vrRifle.scopeCamera);}
         finally{renderer.setRenderTarget(previousTarget);renderer.xr.enabled=wasXr;vrHud.visible=wasVisible;}
       }
       renderer.render(scene,camera);
