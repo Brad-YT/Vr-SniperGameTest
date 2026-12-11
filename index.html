@@ -45,7 +45,7 @@
     <div id="message"></div><div id="reticle"></div>
     <div class="bottom" id="hint">Look at a target and click / tap to fire · R to restart</div>
   </div>
-  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Point a controller and squeeze to shoot; grip to reload. Desktop: aim center + click; Space reloads.</p></div></div>
+  <div id="start"><div class="card"><div class="brand">A tiny standalone VR prototype</div><h1>Longshot Range</h1><p>Tag ten plates. Keep your streak alive for score multipliers, and look for the smaller gold bonus plates.</p><button id="play">Start range</button><p class="small">Quest: start first, then Enter VR. Right trigger fires, left trigger holds the scope, right grip reloads. Desktop: click to fire, hold right mouse to scope, Space reloads.</p></div></div>
   <div id="finish" class="hidden"><div class="card"><div class="brand">Range report</div><h1 id="result-title">Range complete</h1><p id="result-copy">Nice shooting.</p><div class="result"><div class="chip"><span>Score</span><b id="final-score">000</b></div><div class="chip"><span>Targets</span><b id="final-hits">0 / 10</b></div></div><button id="again">Run it again</button></div></div>
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
@@ -56,6 +56,7 @@
     scene.fog = new THREE.Fog('#b8d0c7', 24, 100);
     const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .05, 140);
     camera.position.set(0, 1.62, 4.5);
+    camera.layers.enable(1);
     scene.add(camera);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -106,26 +107,68 @@
       g.userData={alive:true,plate,bonus,phase:Math.random()*7,baseX:x,baseY:y,amp:bonus ? .36 : .2+Math.random()*.4,speed:bonus ? 1.15 : .45+Math.random()*.5};
       scene.add(g); targets.push(g);
     }
+    // Stylized game prop; the scope gets its own magnified render while aiming.
+    const scopeTarget=new THREE.WebGLRenderTarget(320,320,{depthBuffer:true,stencilBuffer:false});
+    const scopeMaterial=new THREE.MeshBasicMaterial({map:scopeTarget.texture,side:THREE.DoubleSide});
+    const scopeReticleCanvas=document.createElement('canvas');scopeReticleCanvas.width=256;scopeReticleCanvas.height=256;
+    const rc=scopeReticleCanvas.getContext('2d');rc.strokeStyle='rgba(229,255,225,.95)';rc.lineWidth=3;rc.beginPath();rc.arc(128,128,119,0,Math.PI*2);rc.moveTo(128,30);rc.lineTo(128,226);rc.moveTo(30,128);rc.lineTo(226,128);rc.stroke();
+    rc.fillStyle='#fff';rc.beginPath();rc.arc(128,128,4,0,Math.PI*2);rc.fill();
+    const scopeReticleTexture=new THREE.CanvasTexture(scopeReticleCanvas);scopeReticleTexture.colorSpace=THREE.SRGBColorSpace;
+    const scopeReticleMaterial=new THREE.MeshBasicMaterial({map:scopeReticleTexture,transparent:true,depthTest:false,side:THREE.DoubleSide});
+    const rifleMaterials={body:mat('#29373a',.58),trim:mat('#131d20',.45),stock:mat('#76654b',.82),accent:mat('#bd9a5d',.6),glass:mat('#8cb6a7',.22)};
+    function createRifle(parent,offset){
+      const rifle=new THREE.Group();rifle.position.copy(offset);parent.add(rifle);
+      const box=(size,position,material)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(...size),material);m.position.set(...position);rifle.add(m);return m;};
+      const tube=(radius,length,position,material)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,length,12),material);m.rotation.x=Math.PI/2;m.position.set(...position);rifle.add(m);return m;};
+      box([.14,.13,.38],[0,0,-.27],rifleMaterials.body);
+      box([.115,.11,.30],[0,-.005,.045],rifleMaterials.stock);
+      box([.13,.13,.07],[0,0,.20],rifleMaterials.trim);
+      box([.09,.16,.12],[0,-.12,-.15],rifleMaterials.stock).rotation.x=-.18;
+      tube(.027,.56,[0,.005,-.70],rifleMaterials.trim);
+      tube(.041,.08,[0,.005,-.98],rifleMaterials.accent);
+      box([.10,.035,.17],[0,.09,-.28],rifleMaterials.trim);
+      tube(.047,.30,[0,.16,-.30],rifleMaterials.body);
+      tube(.071,.075,[0,.16,-.13],rifleMaterials.trim);
+      tube(.086,.075,[0,.16,-.48],rifleMaterials.trim);
+      box([.04,.075,.06],[0,.105,-.27],rifleMaterials.accent);
+      const lens=new THREE.Mesh(new THREE.CircleGeometry(.061,32),scopeMaterial);lens.position.set(0,.16,-.085);lens.visible=false;rifle.add(lens);
+      const reticle=new THREE.Mesh(new THREE.CircleGeometry(.061,32),scopeReticleMaterial);reticle.position.set(0,.16,-.082);reticle.visible=false;rifle.add(reticle);
+      const scopeCamera=new THREE.PerspectiveCamera(18,1,.05,140);scopeCamera.position.set(0,.16,-.10);scopeCamera.layers.set(0);rifle.add(scopeCamera);
+      rifle.traverse(o=>o.layers.set(1));scopeCamera.layers.set(0);
+      return {rifle,lens,reticle,scopeCamera};
+    }
     // A clean, non-realistic floating center marker for desktop fallback.
     const raycaster=new THREE.Raycaster();
     const controllerRays=[];
+    let vrRifle=null;
+    const desktopRifle=createRifle(camera,new THREE.Vector3(.27,-.20,-.36));
     for(let i=0;i<2;i++) {
       const c=renderer.xr.getController(i); scene.add(c);
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-35)]),new THREE.LineBasicMaterial({color:'#c6f4d6',transparent:true,opacity:.38})); c.add(line);
-      c.userData.line=line; c.addEventListener('selectstart',()=>{if(!document.querySelector('#finish').classList.contains('hidden'))start();else shoot(c);});c.addEventListener('squeezestart',reload); controllerRays.push(c);
+      c.layers.set(1);line.layers.set(1);c.userData.line=line;
+      c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness;if(e.data.handedness==='right'){c.userData.rifle=createRifle(c,new THREE.Vector3(0,-.11,-.12));vrRifle=c.userData.rifle;}});
+      c.addEventListener('selectstart',()=>{if(c.userData.handedness==='left'){setScope(true);return;}if(!document.querySelector('#finish').classList.contains('hidden'))start();else shoot(c);});
+      c.addEventListener('selectend',()=>{if(c.userData.handedness==='left')setScope(false);});
+      c.addEventListener('squeezestart',()=>{if(c.userData.handedness==='right')reload();});controllerRays.push(c);
     }
     const magSize=5,shots=[],shotGeometry=new THREE.SphereGeometry(.075,10,8);
     const shotMaterial=new THREE.MeshBasicMaterial({color:'#fff0b3'});
     const trailMaterial=new THREE.MeshBasicMaterial({color:'#ffb65c',transparent:true,opacity:.9,depthWrite:false});
-    let active=false, score=0,hits=0,streak=0,bestStreak=0,seconds=60,ammo=magSize,last=performance.now(),msgTimer=0;
+    let active=false, score=0,hits=0,streak=0,bestStreak=0,seconds=60,ammo=magSize,scopeActive=false,last=performance.now(),msgTimer=0;
     const scoreEl=document.querySelector('#score'),hitsEl=document.querySelector('#hits'),streakEl=document.querySelector('#streak'),timeEl=document.querySelector('#time'),ammoEl=document.querySelector('#ammo'),message=document.querySelector('#message');
     drawVRHud();
     const setMessage=(s)=>{message.textContent=s;message.classList.add('show');clearTimeout(msgTimer);msgTimer=setTimeout(()=>message.classList.remove('show'),1000);};
+    function setScope(value){
+      scopeActive=value;
+      if(renderer.xr.isPresenting){if(vrRifle){vrRifle.lens.visible=value;vrRifle.reticle.visible=value;}for(const c of controllerRays)if(c.userData.handedness==='right')c.userData.line.visible=!value;}
+      else {camera.fov=value?24:70;camera.updateProjectionMatrix();}
+      drawVRHud();
+    }
     function start(){ active=true;score=0;hits=0;streak=0;bestStreak=0;seconds=60;ammo=magSize;scoreEl.textContent='000';hitsEl.textContent='0 / 10';streakEl.textContent='0';timeEl.textContent='60';ammoEl.textContent=`${ammo} / ${magSize}`;clearShots();drawVRHud(); document.querySelector('#start').classList.add('hidden');document.querySelector('#finish').classList.add('hidden');document.querySelector('#hud').classList.remove('hidden');document.querySelector('#reticle').style.display=renderer.xr.isPresenting?'none':'block';targets.forEach(t=>{t.visible=true;t.userData.alive=true;});last=performance.now(); }
     function finish(title,copy){active=false;document.querySelector('#result-title').textContent=title;document.querySelector('#result-copy').textContent=`${copy} Best streak: ${bestStreak}.`;document.querySelector('#final-score').textContent=String(score).padStart(3,'0');document.querySelector('#final-hits').textContent=`${hits} / 10`;document.querySelector('#finish').classList.remove('hidden');}
     document.querySelector('#play').addEventListener('click',start);
     document.querySelector('#again').addEventListener('click',start);
-    document.querySelector('#hint').textContent='Point at a plate and squeeze trigger · Desktop: aim center + click · R restart';
+    document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger: scope · Right grip: reload · Desktop: right-click scope';
     function liveTargetMeshes(){return targets.filter(t=>t.visible&&t.userData.alive).flatMap(t=>t.children.filter(c=>c.geometry.type==='CylinderGeometry'||c.geometry.type==='TorusGeometry'));}
     function clearShots(){for(const shot of shots){scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();}shots.length=0;}
     function updateAmmo(){ammoEl.textContent=`${ammo} / ${magSize}`;drawVRHud();}
@@ -134,8 +177,8 @@
       if(!active)return;
       if(ammo<=0){setMessage('Out of ammo — grip / Space to reload');return;}
       let origin=new THREE.Vector3(),direction;
-      if(source){const m=new THREE.Matrix4().extractRotation(source.matrixWorld);origin.setFromMatrixPosition(source.matrixWorld);direction=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();}
-      else {origin=camera.position.clone();direction=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();}
+      if(source){const m=new THREE.Matrix4().extractRotation(source.matrixWorld);origin.setFromMatrixPosition(source.matrixWorld);direction=new THREE.Vector3(0,0,-1).applyMatrix4(m).normalize();const rifle=source.userData.rifle;if(rifle)origin=rifle.rifle.localToWorld(new THREE.Vector3(0,0,-1.0));}
+      else {direction=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();origin=desktopRifle.rifle.localToWorld(new THREE.Vector3(0,0,-1.0));}
       ammo--;updateAmmo();
       const start=origin.clone().addScaledVector(direction,.28);
       const mesh=new THREE.Mesh(shotGeometry,shotMaterial);mesh.position.copy(start);scene.add(mesh);
@@ -154,10 +197,13 @@
     }
     function pulse(source){const pad=source?.gamepad?.hapticActuators?.[0];if(pad?.pulse)pad.pulse(.35,70).catch(()=>{});}
     addEventListener('click',e=>{if(e.target===renderer.domElement)shoot();});
+    addEventListener('pointerdown',e=>{if(e.button===2)setScope(true);});
+    addEventListener('pointerup',e=>{if(e.button===2&&!renderer.xr.isPresenting)setScope(false);});
+    addEventListener('contextmenu',e=>e.preventDefault());
     addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')start();if(e.code==='Space'){e.preventDefault();reload();}});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-    renderer.xr.addEventListener('sessionstart',()=>{document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Point a controller at a plate and squeeze the trigger';});
-    renderer.xr.addEventListener('sessionend',()=>{if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Point at a plate and squeeze trigger · Desktop: aim center + click · R restart';});
+    renderer.xr.addEventListener('sessionstart',()=>{camera.fov=70;camera.updateProjectionMatrix();setScope(false);document.querySelector('#reticle').style.display='none';document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger: scope · Right grip: reload';});
+    renderer.xr.addEventListener('sessionend',()=>{setScope(false);if(active)document.querySelector('#reticle').style.display='block';document.querySelector('#hint').textContent='Right trigger: fire · Hold left trigger: scope · Right grip: reload';});
     function animate(now){
       const dt=Math.min(.05,(now-last)/1000);last=now;
       for(const t of targets){if(t.visible){const u=t.userData;t.position.x=u.baseX+Math.sin(now/1000*u.speed+u.phase)*u.amp;t.position.y=u.baseY+Math.sin(now/1000*u.speed*.7+u.phase)*.12;}}
@@ -183,6 +229,11 @@
       const viewRotation=view.getWorldQuaternion(new THREE.Quaternion());
       vrHud.position.copy(viewPosition).add(new THREE.Vector3(-.40,.39,-1.05).applyQuaternion(viewRotation));
       vrHud.quaternion.copy(viewRotation);
+      if(scopeActive&&renderer.xr.isPresenting&&vrRifle){
+        const wasVisible=vrHud.visible,wasXr=renderer.xr.enabled,previousTarget=renderer.getRenderTarget();
+        try{vrHud.visible=false;renderer.xr.enabled=false;renderer.setRenderTarget(scopeTarget);renderer.clear();vrRifle.scopeCamera.updateMatrixWorld(true);renderer.render(scene,vrRifle.scopeCamera);}
+        finally{renderer.setRenderTarget(previousTarget);renderer.xr.enabled=wasXr;vrHud.visible=wasVisible;}
+      }
       renderer.render(scene,camera);
     }
     renderer.setAnimationLoop(animate);
